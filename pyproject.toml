@@ -1,0 +1,15 @@
+# How pip should build this project
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+# Metadata about the package
+[project]
+name = "bpinn"
+version = "0.1.0"
+description = "PINNs for the b-family multipeakon system (Holden-Raynaud 2N ODEs)"
+requires-python = ">=3.12"
+
+# Only package the bpinn/ folder, not configs/, tests/, analysis/
+[tool.setuptools.packages.find]
+include = ["bpinn*"]
