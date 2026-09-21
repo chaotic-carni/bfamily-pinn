@@ -8,7 +8,8 @@ ACTIVATIONS = {"tanh": nn.Tanh, "relu": nn.ReLU}
 @MODELS.register("mlp")
 class MLP(nn.Module):
     """A Multilayer Perceptron (MLP) is the most basic neural
-    network which has consists of depth layers which have width
+    network which consists of hidden layers, followed by activation
+    which have width
     number of neurons in each layer"""
 
     def __init__(self, in_dim, out_dim, width, depth, activation):
@@ -19,7 +20,7 @@ class MLP(nn.Module):
             )
 
         if depth < 1:
-            raise ValueError(f"Layer count {depth} is too low. Try depth > 1")
+            raise ValueError(f"Layer count {depth} is too low. Try depth >= 1")
 
         act = ACTIVATIONS[activation]
         layers = []
@@ -34,10 +35,9 @@ class MLP(nn.Module):
 
         # Xavier-normal weights, zero biases (standard for tanh nets)
         for m in self.modules():
-            if isinstance(m,nn.Linear):
+            if isinstance(m, nn.Linear):
                 nn.init.xavier_normal_(m.weight)
                 nn.init.zeros_(m.bias)
-
 
     def forward(self, x):
         return self.net(x)

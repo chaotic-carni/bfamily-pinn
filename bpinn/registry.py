@@ -1,6 +1,5 @@
-
 class Registry:
-    """ Maintains a Registry of what Objects are available
+    """Maintains a Registry of what Objects are available
     for access. This is a name -> Object lookup for one kind
     of component."""
 
@@ -23,8 +22,10 @@ class Registry:
 
     def register(self, name):
         """Decorator that registers the object
-          under name and returns it unchanged."""
+        under name and returns it unchanged."""
+
         def decorator(obj):
             self.add(name, obj)
             return obj
+
         return decorator
