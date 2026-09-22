@@ -1,0 +1,17 @@
+"""Writers for the files inside a run folder."""
+from pathlib import Path
+import pandas as pd
+from omegaconf import OmegaConf
+
+
+def save_config(cfg, run_dir):
+    """Saves the configuration to run_dir"""
+    path = Path(run_dir+"/config.yaml")
+    OmegaConf.save(cfg, path)
+
+def save_metrics(history, run_dir):
+    """Saves all the run history in a metrics.csv file in run_dir"""
+    path = Path(run_dir+"/metrics.csv")
+    df = pd.DataFrame(history)
+    df.to_csv(path,index=False)
+
