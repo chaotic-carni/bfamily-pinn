@@ -46,6 +46,7 @@ def main(cfg):
 
     meta = {
         "note": cfg.note,
+        "run_name": cfg.get("run_name"),
         "family": cfg.family.name,
         "seed": cfg.seed,
         "status": "running",

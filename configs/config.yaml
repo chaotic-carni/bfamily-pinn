@@ -17,6 +17,7 @@ tracking:
 
 seed: 0
 note: ???
+run_name: null
 device: auto
 log_every: 500
 
