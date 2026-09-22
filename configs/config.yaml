@@ -11,6 +11,9 @@ defaults:
   - loss: toy
   - optim: adam
   - _self_
+tracking:
+  mlflow: true
+  uri: sqlite:///mlflow.db
 
 seed: 0
 note: ???

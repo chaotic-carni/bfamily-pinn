@@ -4,6 +4,7 @@ import socket
 import subprocess
 from datetime import datetime
 from pathlib import Path
+
 import torch
 
 
@@ -11,13 +12,22 @@ def now_iso():
     """Current local time as an ISO string, e.g. '2026-09-22T18:04:33'."""
     return datetime.now().isoformat(timespec="seconds")
 
+
 def git_info():
     """returns a dict with git_commit and git_dirty"""
-    result = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True)
+    result = subprocess.run(
+        ["git", "rev-parse", "HEAD"], capture_output=True, text=True
+    )
     if result.returncode != 0:
         return {"git_commit": None, "git_dirty": None}
-    status = subprocess.run(["git","status","--porcelain"],capture_output=True, text=True)
-    return {"git_hash":result.stdout.strip(),"git_dirty":status.stdout.strip() != ""}
+    status = subprocess.run(
+        ["git", "status", "--porcelain"], capture_output=True, text=True
+    )
+    return {
+        "git_commit": result.stdout.strip(),
+        "git_dirty": status.stdout.strip() != "",
+    }
+
 
 def environment_info(device):
     """returns a dict with python, torch, cuda, device, gpu, hostname"""
@@ -27,8 +37,9 @@ def environment_info(device):
         "cuda": torch.version.cuda,
         "device": str(device),
         "gpu": torch.cuda.get_device_name(0) if device.type == "cuda" else None,
-        "hostname": socket.gethostname()
+        "hostname": socket.gethostname(),
     }
+
 
 def save_meta(meta, run_dir):
     """Write the meta data into meta.json in run_dir"""

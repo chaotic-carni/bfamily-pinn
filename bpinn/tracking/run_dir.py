@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pandas as pd
+import numpy as np
 import torch
 from omegaconf import OmegaConf
 
@@ -24,3 +25,8 @@ def save_checkpoint(model, run_dir):
     """Save the model's weights (state_dict) to checkpoint.pt in run_dir"""
     path = Path(run_dir) / "checkpoint.pt"
     torch.save(model.state_dict(), path)
+
+def save_arrays(arrays, run_dir):
+    """Save a dict of numpy arrays to arrays.npz in run_dir"""
+    path = Path(run_dir) / "arrays.npz"
+    np.savez(path, **arrays)

@@ -1,4 +1,5 @@
 """Training utilities: loss combination and the training loop."""
+
 import time
 
 from bpinn.losses import LOSSES
@@ -26,9 +27,10 @@ def compute_loss(model, batch, terms, cfg):
     return total, parts
 
 
-def train(model, batch, terms, stages, cfg, log_every):
+def train(model, batch, terms, stages, cfg, log_every, history=None):
     """Trains the model according to the given stages and returns a global history"""
-    history = []
+    if history is None:
+        history = []
     global_step = 0
     start = time.perf_counter()
     for stage in stages:
