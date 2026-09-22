@@ -1,7 +1,13 @@
-defaults: [
-  family: sandbox,
-  _self_
-]
+defaults:
+  - family: sandbox
+  - case: toy_sin
+  - model: mlp
+  - loss: toy
+  - optim: adam
+  - _self_
+
 seed: 0
 note: ???
+device: auto
+log_every: 500
 

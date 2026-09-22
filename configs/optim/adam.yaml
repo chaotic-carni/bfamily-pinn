@@ -1,0 +1,4 @@
+stages:
+  - name: adam
+    iters: 3000
+    lr: 1.0e-3

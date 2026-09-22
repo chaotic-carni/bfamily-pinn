@@ -1,0 +1,6 @@
+name: mlp
+in_dim: 1
+out_dim: 1
+width: 32
+depth: 3
+activation: tanh

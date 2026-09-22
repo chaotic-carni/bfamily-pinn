@@ -1,0 +1,5 @@
+terms:
+  - name: toy_ode
+    weight: 1.0
+  - name: toy_ic
+    weight: 1.0
