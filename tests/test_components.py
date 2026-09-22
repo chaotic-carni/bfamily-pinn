@@ -86,7 +86,7 @@ def test_train_lowers_loss_and_counts_steps_across_stages():
     net = small_mlp()
     stages = [
         {"name": "adam", "iters": 300, "lr": 1e-3},
-        {"name": "adam", "iters": 100, "lr": 1e-4},
+        {"name": "lbfgs", "iters": 5, "max_iter": 20}
     ]
     history = train(net, batch, TERMS, stages, None, log_every=100)
     assert [r["step"] for r in history] == [0, 100, 200, 300]

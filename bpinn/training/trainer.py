@@ -36,18 +36,23 @@ def train(model, batch, terms, stages, cfg, log_every, history=None):
     for stage in stages:
         stage_name = stage["name"]
         optim = OPTIMIZERS.get(stage_name)(model.parameters(), stage)
-        for _ in range(stage["iters"]):
+        last = {}
+        def closure():
             optim.zero_grad()
             total, parts = compute_loss(model, batch, terms, cfg)
             total.backward()
-            optim.step()
+            last["total"] = total.item()
+            last["parts"] = parts
+            return total
+        for _ in range(stage["iters"]):
+            optim.step(closure)
             if global_step % log_every == 0:
                 row = {
                     "step": global_step,
                     "stage": stage_name,
                     "time_s": time.perf_counter() - start,
-                    "total": total.item(),
-                    **parts,
+                    "total": last["total"],
+                    **last["parts"],
                 }
                 history.append(row)
                 print(row)
