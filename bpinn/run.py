@@ -4,7 +4,7 @@ from omegaconf import OmegaConf
 from bpinn.models import MODELS
 from bpinn.data import CASES
 from bpinn.training.trainer import train
-
+from hydra.core.hydra_config import HydraConfig
 
 def resolve_device(name):
     """Turn the config's device setting ('auto','cpu','cuda') into a torch.device"""
@@ -15,6 +15,8 @@ def resolve_device(name):
 @hydra.main(version_base=None, config_path="../configs", config_name="config")
 def main(cfg):
     print(OmegaConf.to_yaml(cfg))
+    run_dir = HydraConfig.get().runtime.output_dir
+    print(f"run dir: {run_dir}")
     torch.manual_seed(cfg.seed)
     device = resolve_device(cfg.device)
     print(device)
