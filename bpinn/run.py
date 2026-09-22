@@ -76,7 +76,7 @@ def main(cfg):
         meta["status"] = "finished"
         print(f"final: {final}")
     except KeyboardInterrupt:
-        meta["status"] = "Interrupted"
+        meta["status"] = "interrupted"
         raise
     except Exception as err:
         meta["status"] = "failed"
