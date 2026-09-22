@@ -1,3 +1,3 @@
 from bpinn.registry import Registry
 
-CASES = Registry("cases")
+CASES = Registry("case")
