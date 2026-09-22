@@ -1,8 +1,9 @@
 """loss term for toy ODE y' = cos(t), y(0)=0"""
 
 import torch
-from bpinn.losses.registry import LOSSES
+
 from bpinn.autodiff import derivative
+from bpinn.losses.registry import LOSSES
 
 
 @LOSSES.register("toy_ode")

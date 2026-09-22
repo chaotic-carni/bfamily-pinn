@@ -1,6 +1,7 @@
 """Batch builder for the toy ODE y'= cos(t), y(0)=0."""
 
 import torch
+
 from bpinn.data.registry import CASES
 
 

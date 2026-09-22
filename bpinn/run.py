@@ -1,17 +1,20 @@
 import hydra
 import torch
-from omegaconf import OmegaConf
-from bpinn.models import MODELS
-from bpinn.data import CASES
-from bpinn.training.trainer import train
 from hydra.core.hydra_config import HydraConfig
-from bpinn.tracking.run_dir import save_config,save_metrics
+from omegaconf import OmegaConf
+
+from bpinn.data import CASES
+from bpinn.models import build_model
+from bpinn.tracking.run_dir import save_config, save_metrics, save_checkpoint
+from bpinn.training.trainer import train
+
 
 def resolve_device(name):
     """Turn the config's device setting ('auto','cpu','cuda') into a torch.device"""
     if name == "auto":
         name = "cuda" if torch.cuda.is_available() else "cpu"
     return torch.device(name)
+
 
 @hydra.main(version_base=None, config_path="../configs", config_name="config")
 def main(cfg):
@@ -22,15 +25,15 @@ def main(cfg):
     torch.manual_seed(cfg.seed)
     device = resolve_device(cfg.device)
     print(device)
-    model_kwargs = OmegaConf.to_container(cfg.model)
-    model_name = model_kwargs.pop("name")
-    model = MODELS.get(model_name)(**model_kwargs)
+    model = build_model(cfg.model)
     model = model.to(device)
     batch = CASES.get(cfg.case.name)(cfg.case, device)
     terms = OmegaConf.to_container(cfg.loss.terms)
     stages = OmegaConf.to_container(cfg.optim.stages)
     history = train(model, batch, terms, stages, cfg, cfg.log_every)
     save_metrics(history, run_dir)
+    save_checkpoint(model,run_dir)
+
 
 if __name__ == "__main__":
     main()

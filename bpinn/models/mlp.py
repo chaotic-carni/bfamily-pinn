@@ -1,5 +1,6 @@
 import torch
 from torch import nn
+
 from bpinn.models.registry import MODELS
 
 ACTIVATIONS = {"tanh": nn.Tanh, "relu": nn.ReLU}

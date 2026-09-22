@@ -1,6 +1,7 @@
 """Builder functions that turn a stage config into a torch optimizer"""
 
 import torch
+
 from bpinn.optim.registry import OPTIMIZERS
 
 

@@ -6,7 +6,7 @@ from bpinn.optim import OPTIMIZERS
 
 def compute_loss(model, batch, terms, cfg):
     """Weighted sum of the listed loss terms. Returns (total, parts),
-      where parts holds each term's unweighted value"""
+    where parts holds each term's unweighted value"""
     total = 0
     parts = {}
     if len(terms) == 0:
