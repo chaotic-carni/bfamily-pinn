@@ -1,4 +1,5 @@
-"""Build a model from it's config section"""
+"""Build a model from its config section"""
+
 from omegaconf import OmegaConf
 
 from bpinn.models.registry import MODELS

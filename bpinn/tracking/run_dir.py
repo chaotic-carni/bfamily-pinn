@@ -23,4 +23,4 @@ def save_metrics(history, run_dir):
 def save_checkpoint(model, run_dir):
     """Save the model's weights (state_dict) to checkpoint.pt in run_dir"""
     path = Path(run_dir) / "checkpoint.pt"
-    torch.save(model.state_dict(),path)
+    torch.save(model.state_dict(), path)

@@ -1,4 +1,5 @@
 """Training utilities: loss combination and the training loop."""
+import time
 
 from bpinn.losses import LOSSES
 from bpinn.optim import OPTIMIZERS
@@ -29,6 +30,7 @@ def train(model, batch, terms, stages, cfg, log_every):
     """Trains the model according to the given stages and returns a global history"""
     history = []
     global_step = 0
+    start = time.perf_counter()
     for stage in stages:
         stage_name = stage["name"]
         optim = OPTIMIZERS.get(stage_name)(model.parameters(), stage)
@@ -41,6 +43,7 @@ def train(model, batch, terms, stages, cfg, log_every):
                 row = {
                     "step": global_step,
                     "stage": stage_name,
+                    "time_s": time.perf_counter() - start,
                     "total": total.item(),
                     **parts,
                 }

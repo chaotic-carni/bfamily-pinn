@@ -32,7 +32,7 @@ def main(cfg):
     stages = OmegaConf.to_container(cfg.optim.stages)
     history = train(model, batch, terms, stages, cfg, cfg.log_every)
     save_metrics(history, run_dir)
-    save_checkpoint(model,run_dir)
+    save_checkpoint(model, run_dir)
 
 
 if __name__ == "__main__":
