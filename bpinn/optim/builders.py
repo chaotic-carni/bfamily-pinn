@@ -7,7 +7,7 @@ from bpinn.optim.registry import OPTIMIZERS
 
 @OPTIMIZERS.register("adam")
 def adam(params, stage):
-    """Build torch Adam from a stage dict; reads stage['lr'].w"""
+    """Build torch Adam from a stage dict; reads stage['lr']2580"""
     return torch.optim.Adam(params, lr=stage["lr"])
 
 @OPTIMIZERS.register("lbfgs")
@@ -26,6 +26,6 @@ def lbfgs(params,stage):
         max_iter =stage.get("max_iter",20),
         history_size = stage.get("history_size",50),
         tolerance_grad = stage.get("tolerance_grad", 1e-7),
-        tolerance_change=stage.get("tolaerance_change", 1e-9),
+        tolerance_change=stage.get("tolerance_change", 1e-9),
         line_search_fn="strong_wolfe"
     )
