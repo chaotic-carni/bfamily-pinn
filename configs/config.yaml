@@ -1,9 +1,9 @@
 hydra:
   run:
-    dir: runs/${family.name}/${now:%Y-%m-%d_%H-%M-%S}_${model.name}_${case.name}_s${seed}
+    dir: runs/${family.name}/${now:%Y-%m-%d_%H-%M-%S}_${model.name}_${case.id}_s${seed}
   sweep:
     dir: runs/${family.name}
-    subdir: ${now:%Y-%m-%d_%H-%M-%S}_${model.name}_${case.name}_s${seed}
+    subdir: ${now:%Y-%m-%d_%H-%M-%S}_${model.name}_${case.id}_s${seed}
 defaults:
   - family: sandbox
   - case: toy_sin
@@ -19,5 +19,6 @@ seed: 0
 note: ???
 run_name: null
 device: auto
+dtype: float32
 log_every: 500
 

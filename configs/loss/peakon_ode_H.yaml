@@ -1,0 +1,6 @@
+# ODE residual plus a penalty on drift of the Hamiltonian (b = 2 only).
+terms:
+  - name: peakon_ode
+    weight: 1.0
+  - name: peakon_hamiltonian
+    weight: 1.0

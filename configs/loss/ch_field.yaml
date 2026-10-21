@@ -1,0 +1,8 @@
+# Standard (Raissi-style) PINN loss for Camassa-Holm: PDE residual + initial condition + decay at the x-ends.
+terms:
+  - name: ch_pde
+    weight: 1.0
+  - name: ch_ic
+    weight: 1.0
+  - name: ch_bc
+    weight: 1.0

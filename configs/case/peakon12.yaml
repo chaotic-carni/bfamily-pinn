@@ -1,0 +1,13 @@
+# 12-peakon train, heights decreasing towards the front: a longer cascade of interactions.
+# Mirrors the KdV N-soliton scaling study (N = 3 ... 12).
+name: peakon
+id: peakon12
+n_peakons: 12
+q0: [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0]
+p0: [2.0, 1.836, 1.673, 1.509, 1.345, 1.182, 1.018, 0.855, 0.691, 0.527, 0.364, 0.2]
+b: 2.0
+period: null
+t_max: 8.0
+n_col: 256
+n_eval: 201
+n_x: 400

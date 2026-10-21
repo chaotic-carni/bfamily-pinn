@@ -1,0 +1,12 @@
+# Adam to get close, then L-BFGS to polish. Tight L-BFGS tolerances matter here:
+# with the defaults (1e-9 / 1e-7) L-BFGS stops early at a residual loss ~1e-6.
+# Use together with dtype=float64 (L-BFGS stalls in float32).
+stages:
+  - name: adam
+    iters: 5000
+    lr: 1.0e-3
+  - name: lbfgs
+    iters: 200
+    max_iter: 20
+    tolerance_change: 1.0e-15
+    tolerance_grad: 1.0e-12

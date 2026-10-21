@@ -1,0 +1,18 @@
+# Plain field-PINN baseline, initial condition built in: u = u0(x) + (t/T) N(x, t). Same id as peakon2.yaml.
+name: peakon_field
+id: peakon2
+n_peakons: 2
+q0: [0.0, 4.0]
+p0: [2.0, 0.5]
+b: 2.0
+period: null
+t_max: 8.0
+n_col: 256
+n_eval: 201
+n_x: 400
+x_pad: 8.0
+n_f: 3000
+n_ic: 400
+n_bc: 100
+n_h1: 4000
+hard_ic: true

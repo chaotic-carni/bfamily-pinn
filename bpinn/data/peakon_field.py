@@ -1,0 +1,125 @@
+"""Case builder and evaluator for the plain field PINN on peakon problems (M11, preliminary).
+
+Uses the SAME physical cases as the ODE-PINN (same q0, p0, b, t_max; same `id`), so both
+methods land in the same family and can be compared case by case. Extra keys:
+    name: peakon_field
+    x_pad: 8.0      # x-domain = [min q - x_pad, max q_ref(t_max) + x_pad]
+    n_f: 3000       # PDE collocation points (uniform random in the space-time box)
+    n_ic: 400       # initial-condition points
+    n_bc: 100       # boundary points per side
+    n_h1: 4000      # x-points for the H^1 quadrature in the evaluator
+    hard_ic: false  # true: u = u0(x) + (t/T) N(x, t), initial condition built in (same as ODE-PINN)
+"""
+
+import numpy as np
+import torch
+
+from bpinn.data.registry import CASES, EVALUATORS
+from bpinn.losses.ch_field import field_u
+from bpinn.physics.peakons import u_from_peakons
+from bpinn.reference.rk_solver import solve_peakons
+
+
+def _reference(case_cfg, times):
+    q0, p0 = np.array(list(case_cfg.q0), float), np.array(list(case_cfg.p0), float)
+    ref = solve_peakons(q0, p0, times, b=float(case_cfg.b))
+    if not ref.success:
+        raise RuntimeError(f"reference solver failed: {ref.message}")
+    return q0, p0, ref
+
+
+def _domain(case_cfg, ref):
+    x_min = float(ref.q.min()) - case_cfg.x_pad
+    x_max = float(ref.q.max()) + case_cfg.x_pad
+    return x_min, x_max
+
+
+@CASES.register("peakon_field")
+def peakon_field_case(case_cfg, device):
+    if case_cfg.period is not None:
+        raise ValueError("the field PINN baseline only supports the real line (period: null)")
+    dtype = torch.get_default_dtype()
+    q0, p0, ref = _reference(case_cfg, np.linspace(0.0, case_cfg.t_max, 41))
+    x_min, x_max = _domain(case_cfg, ref)
+
+    def tensor(a):
+        return torch.as_tensor(a, dtype=dtype, device=device).reshape(-1, 1)
+
+    gen = torch.Generator().manual_seed(12345)  # fixed points, independent of the model seed
+    x_f = x_min + (x_max - x_min) * torch.rand(case_cfg.n_f, 1, generator=gen, dtype=dtype)
+    t_f = case_cfg.t_max * torch.rand(case_cfg.n_f, 1, generator=gen, dtype=dtype)
+    x_ic = torch.linspace(x_min, x_max, case_cfg.n_ic, dtype=dtype).reshape(-1, 1)
+    u_ic = u_from_peakons(x_ic[:, 0].double(), torch.from_numpy(q0), torch.from_numpy(p0))
+    t_bc = torch.linspace(0.0, case_cfg.t_max, case_cfg.n_bc, dtype=dtype)
+    x_bc = torch.cat([torch.full_like(t_bc, x_min), torch.full_like(t_bc, x_max)])
+    return {
+        "x_f": x_f.to(device).requires_grad_(True),
+        "t_f": t_f.to(device).requires_grad_(True),
+        "x_ic": x_ic.to(device),
+        "u_ic": tensor(u_ic.numpy()),
+        "x_bc": x_bc.reshape(-1, 1).to(device),
+        "t_bc": torch.cat([t_bc, t_bc]).reshape(-1, 1).to(device),
+        "x_shift": 0.5 * (x_min + x_max),
+        "x_scale": 0.5 * (x_max - x_min),
+        "t_max": float(case_cfg.t_max),
+        "hard_ic": bool(case_cfg.get("hard_ic", False)),
+        "q0": torch.as_tensor(q0, dtype=dtype, device=device),
+        "p0": torch.as_tensor(p0, dtype=dtype, device=device),
+    }
+
+
+def _ref_u_and_ux(x, q, p):
+    """Reference u and u_x on x (m,) for each time: q, p (T, n) -> (T, m) each. Exact formulas."""
+    d = x[None, :, None] - q[:, None, :]                  # (T, m, n)
+    e = torch.exp(-d.abs()) * p[:, None, :]
+    return e.sum(-1), (-torch.sign(d) * e).sum(-1)
+
+
+@EVALUATORS.register("peakon_field")
+def peakon_field_eval(model, case_cfg, device):
+    """Compare u(x, t) of the field PINN with the reconstructed reference wave.
+
+    Metrics: rel_l2_u over the whole (t, x) grid (same grid construction as the ODE-PINN
+    evaluator: reference extent +- 4), and the relative H^1 error at every evaluation time by
+    trapezoid quadrature on n_h1 points (u_x of the network by autograd, of the reference exactly).
+    """
+    dtype = next(model.parameters()).dtype
+    t_eval = np.linspace(0.0, case_cfg.t_max, case_cfg.n_eval)
+    q0, p0, ref = _reference(case_cfg, t_eval)
+    x_lo, x_hi = _domain(case_cfg, ref)
+    batch = peakon_field_case(case_cfg, device)
+    q_ref, p_ref = torch.from_numpy(ref.q), torch.from_numpy(ref.p)
+
+    def net(x_grid):
+        """u and u_x of the network on x_grid for every evaluation time: (T, m) each."""
+        T, m = len(t_eval), len(x_grid)
+        x = torch.as_tensor(np.tile(x_grid, T), dtype=dtype, device=device).reshape(-1, 1)
+        t = torch.as_tensor(np.repeat(t_eval, m), dtype=dtype, device=device).reshape(-1, 1)
+        x.requires_grad_(True)
+        u = field_u(model, x, t, batch)
+        u_x = torch.autograd.grad(u.sum(), x)[0]
+        return u.detach().double().cpu().reshape(T, m), u_x.detach().double().cpu().reshape(T, m)
+
+    # plotting / L2 grid: same construction as the ODE-PINN evaluator
+    x_plot = np.linspace(float(ref.q.min()) - 4.0, float(ref.q.max()) + 4.0, case_cfg.n_x)
+    u, _ = net(x_plot)
+    u_ref = u_from_peakons(torch.from_numpy(x_plot), q_ref, p_ref)
+
+    # H^1 by quadrature on a fine grid over the whole training domain
+    x_h1 = np.linspace(x_lo, x_hi, case_cfg.n_h1)
+    u_h, ux_h = net(x_h1)
+    ur_h, urx_h = _ref_u_and_ux(torch.from_numpy(x_h1), q_ref, p_ref)
+    xs = torch.from_numpy(x_h1)
+    err_sq = torch.trapezoid((u_h - ur_h) ** 2 + (ux_h - urx_h) ** 2, xs, dim=1)
+    ref_sq = torch.trapezoid(ur_h**2 + urx_h**2, xs, dim=1)
+    h1_rel = torch.sqrt(err_sq / ref_sq)
+
+    metrics = {
+        "rel_l2_u": (torch.linalg.norm(u - u_ref) / torch.linalg.norm(u_ref)).item(),
+        "max_abs_u": (u - u_ref).abs().max().item(),
+        "h1_rel_final": h1_rel[-1].item(),
+        "h1_rel_max": h1_rel.max().item(),
+    }
+    arrays = {"t": t_eval, "x": x_plot, "u": u.numpy(), "u_ref": u_ref.numpy(),
+              "h1_rel": h1_rel.numpy(), "q_ref": ref.q, "p_ref": ref.p}
+    return arrays, metrics

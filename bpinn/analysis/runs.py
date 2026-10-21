@@ -88,7 +88,7 @@ def summary_table(family, include_archived=False, root=RUNS_ROOT):
             "status": meta.get("status", "unknown"),
             "archived": run.parent.name == ARCHIVE,
             "model": cfg.model.name,
-            "case": cfg.case.name,
+            "case": cfg.case.get("id", cfg.case.name),
             "seed": cfg.seed,
             "optim": "+".join(s.name for s in cfg.optim.stages),
             "device": meta.get("device"),

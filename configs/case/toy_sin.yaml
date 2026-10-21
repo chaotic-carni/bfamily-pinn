@@ -1,4 +1,5 @@
 name: toy_sin
+id: toy_sin
 t_min: 0.0
 t_max: 6.283185307179586
 n_col: 100

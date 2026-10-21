@@ -41,6 +41,7 @@ def main(cfg):
     save_config(cfg, run_dir)
 
     torch.manual_seed(cfg.seed)
+    torch.set_default_dtype(getattr(torch, cfg.get("dtype", "float32")))
     device = resolve_device(cfg.device)
     print(f"device: {device}")
 
@@ -49,6 +50,7 @@ def main(cfg):
         "run_name": cfg.get("run_name"),
         "family": cfg.family.name,
         "seed": cfg.seed,
+        "dtype": cfg.get("dtype", "float32"),
         "status": "running",
         "start_time": now_iso(),
         **git_info(),

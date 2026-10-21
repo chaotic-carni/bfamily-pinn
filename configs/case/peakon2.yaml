@@ -1,0 +1,13 @@
+# Two-peakon overtaking: a tall fast peakon catches a short slow one.
+# They never cross; the momenta are exchanged during the interaction (around t ~ 3).
+name: peakon
+id: peakon2
+n_peakons: 2
+q0: [0.0, 4.0]
+p0: [2.0, 0.5]
+b: 2.0
+period: null
+t_max: 8.0
+n_col: 256
+n_eval: 201
+n_x: 400

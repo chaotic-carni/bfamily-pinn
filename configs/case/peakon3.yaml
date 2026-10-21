@@ -1,0 +1,12 @@
+# Three-peakon train, tallest at the back: two overlapping overtaking interactions.
+name: peakon
+id: peakon3
+n_peakons: 3
+q0: [0.0, 3.0, 6.0]
+p0: [2.0, 1.0, 0.5]
+b: 2.0
+period: null
+t_max: 8.0
+n_col: 256
+n_eval: 201
+n_x: 400

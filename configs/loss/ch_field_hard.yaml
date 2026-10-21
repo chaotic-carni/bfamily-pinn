@@ -1,0 +1,6 @@
+# Plain PINN with the initial condition built in: the IC loss would be identically 0, so only PDE + decay at the x-ends.
+terms:
+  - name: ch_pde
+    weight: 1.0
+  - name: ch_bc
+    weight: 1.0

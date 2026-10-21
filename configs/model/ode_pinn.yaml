@@ -1,0 +1,6 @@
+# t -> (q(t), p(t)) with the initial condition built in (bpinn/models/ode_pinn.py).
+name: ode_pinn
+n_peakons: ${case.n_peakons}
+width: 64
+depth: 4
+activation: tanh
