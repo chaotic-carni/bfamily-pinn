@@ -6,6 +6,8 @@ $$m_t + u\,m_x + b\,u_x\,m = 0,\qquad m = u - u_{xx},$$
 
 where $b = 2$ is Camassa-Holm and $b = 3$ is Degasperis-Procesi.
 
+For how the code is organised (configs, registries, run folders, and how to add a new loss, equation or model), see [docs/STRUCTURE.md](docs/STRUCTURE.md).
+
 What is in the repo so far:
 
 - **Reference solver.** The $2N$ multipeakon ODEs of Holden and Raynaud (2006) solved with `scipy` (DOP853, tolerance $10^{-10}$). Reproduces Tables 1 and 2 of the paper. This is the ground truth for every run.
@@ -105,6 +107,8 @@ runs/<family>/<date>_<time>_<model>_<case>_s<seed>/
 - Archive a bad run (moved, never deleted): `python -m bpinn.archive <run-folder> --reason "..."`, undo with `--undo`.
 
 ## Layout
+
+Details in [docs/STRUCTURE.md](docs/STRUCTURE.md).
 
 ```
 bpinn/
