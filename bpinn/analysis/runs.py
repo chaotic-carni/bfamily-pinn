@@ -99,3 +99,31 @@ def summary_table(family, include_archived=False, root=RUNS_ROOT):
         }
         rows.append(row)
     return pd.DataFrame(rows)
+
+
+def finished_runs(family, root=RUNS_ROOT):
+    """{run_name: newest finished, non-archived run folder} of a family ({} if it has no folder)."""
+    if not (Path(root) / family).exists():
+        return {}
+    found = {}
+    for run in run_folders(family, root=root):   # sorted by folder name = start time: newest wins
+        meta = load_meta(run)
+        if meta.get("status") == "finished" and meta.get("run_name"):
+            found[meta["run_name"]] = run
+    return found
+
+
+def latest_finished(family, run_name, root=RUNS_ROOT):
+    """Newest finished, non-archived run folder of a family with this run_name, or None."""
+    return finished_runs(family, root).get(run_name)
+
+
+def load_network(run, device):
+    """The trained network of a run folder (its model config and checkpoint.pt), on device."""
+    import torch
+
+    from bpinn.models import build_model
+
+    model = build_model(load_config(run).model).to(device)
+    model.load_state_dict(torch.load(Path(run) / "checkpoint.pt", map_location=device))
+    return model

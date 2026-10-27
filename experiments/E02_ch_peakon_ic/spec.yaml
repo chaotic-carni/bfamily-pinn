@@ -1,0 +1,162 @@
+# E02: CH single peakon, role of the initial condition. Plan and thresholds: PLAN.md.
+# Run: python -m bpinn.sweep experiments/E02_ch_peakon_ic/spec.yaml --jobs 3
+name: E02
+title: E02 results
+common: [family=failure_study, model=field_mlp, optim=peakon, dtype=float64, device=cuda, eval_every=100]
+
+steps:
+  # T4a: hard-IC PINN loss of the near-true hard networks (E01-T2-hard) against the hard baselines
+  - type: compare
+    name: T4a
+    out: t4a_loss_comparison.csv
+    case: peakon1_field_hard
+    loss: ch_field_hard
+    u_at_T: [0, 5]
+    groups:
+      - {label: T2-hard, family: failure_study,
+         run_names: ["E01-T2-hard s0", "E01-T2-hard s1", "E01-T2-hard s2"]}
+      - {label: baseline-hard, family: holden_raynaud,
+         run_names: ["peakon1_field_hard s0", "peakon1_field_hard s1", "peakon1_field_hard s2",
+                     "peakon1_field_hard s3", "peakon1_field_hard s4"]}
+
+  # T4: warm start from E01-T2-hard, train on the hard-IC PINN loss
+  - type: run
+    matrix: {k: [0, 1, 2]}
+    run_name: "E02-T4-hard s{k}"
+    init_from: {run_name: "E01-T2-hard s{k}", family: failure_study}
+    overrides: ["seed={k}", case=peakon1_field_hard, loss=ch_field_hard]
+
+  # T5: IC weight sweep, seed 0 first; loss.terms.1 is ch_ic in ch_field.yaml
+  - type: run
+    matrix: {k: [0, 1], w: ["0.1", "1", "10", "100", "1000"]}
+    run_name: "E02-T5-ic{w} s{k}"
+    overrides: ["seed={k}", case=peakon1_field, loss=ch_field, "loss.terms.1.weight={w}"]
+
+  # post-hoc peak trajectory, loss terms and errors of T4, T5 and the soft baselines
+  - type: measure
+    name: posthoc
+    out: posthoc.csv
+    long_out: trajectories.csv
+    n_t: 201
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: T4, family: failure_study,
+         run_names: ["E02-T4-hard s{k}"], columns: {lambda_ic: null, seed: "{k}"}}
+      - {matrix: {k: [0, 1], w: ["0.1", "1", "10", "100", "1000"]}, group: T5, family: failure_study,
+         run_names: ["E02-T5-ic{w} s{k}"], columns: {lambda_ic: "{w}", seed: "{k}"}}
+      - {matrix: {k: [0, 1, 2, 3, 4]}, group: baseline, family: holden_raynaud,
+         run_names: ["peakon1_field s{k}"], columns: {lambda_ic: "1", seed: "{k}"}}
+    measures:
+      - {name: peak_trajectory, long: {q: q_hat, h: h_hat}}
+      - {name: mean_speed, t0: 0.5, t1: 4.5, column: v_bar}
+      - {name: mean_height, t0: 0.5, t1: 4.5, column: h_bar}
+      - {name: height_at, t: 0, columns: [h_0]}
+      - {name: position_at, t: T, columns: [q_T]}
+      - {name: loss_terms, terms: [ch_pde, ch_ic, ch_bc]}
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: u_at, x: [0, 5], t: T}
+
+  # T4 end state (meta.json end_eval) and training curves
+  - type: measure
+    name: t4_end
+    out: t4_end.csv
+    long_out: t4_curves.csv
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: T4, family: failure_study,
+         run_names: ["E02-T4-hard s{k}"], columns: {seed: "{k}"}}
+    measures:
+      - {name: meta, keys: {end_peak_pos_T: end_eval.peak_pos_T}}
+      - {name: u_at, x: [0, 5], t: T}
+      - {name: training_curves, columns: [peak_pos_T, rel_l2_u], dropna: rel_l2_u}
+
+  - type: check
+    name: summary
+
+predictions:
+  - id: P4a
+    statement: "T4a mean `total` (hard-IC loss), threshold: T2-hard mean $\\geq 100\\times$ baseline-hard mean"
+    data: {csv: t4a_loss_comparison.csv}
+    expect_rows: 8
+    show: [group, run_name, total, ch_pde, ch_bc, rel_l2_u, h1_rel_max, peak_pos_T, u_0_T, u_5_T]
+    formats: {total: .3e, ch_pde: .3e, ch_bc: .3e, rel_l2_u: .4f, h1_rel_max: .4f, peak_pos_T: .4f,
+              u_0_T: .4f, u_5_T: .4f}
+    rule: {name: mean_ratio_ge, column: total, a: 'group == "T2-hard"', b: 'group == "baseline-hard"', k: 100}
+
+  - id: P4b
+    statement: "T4 end state, threshold: all 3 seeds end `peak_pos_T` $<2.5$, $u(0,T)>0.8$ and $u(5,T)<0.2$"
+    data: {csv: t4_end.csv}
+    expect_rows: 3
+    show: [seed, end_peak_pos_T, u_0_T, u_5_T]
+    formats: {end_peak_pos_T: .4f, u_0_T: .4f, u_5_T: .4f}
+    rule:
+      name: all_of
+      per_row: true
+      rules:
+        - {name: all_lt, column: end_peak_pos_T, threshold: 2.5}
+        - {name: all_gt, column: u_0_T, threshold: 0.8}
+        - {name: all_lt, column: u_5_T, threshold: 0.2}
+
+  - id: P5a
+    statement: "T5 mean over seeds of $\\hat h(0)$ and `ch_pde`, threshold: both increase monotonically over $\\lambda_{ic}=0.1\\to1000$"
+    data: {csv: posthoc.csv, query: 'group == "T5"'}
+    expect_rows: 10
+    show: [run_name, lambda_ic, seed, h_0, ch_pde]
+    formats: {lambda_ic: g, h_0: .4f, ch_pde: .3e}
+    rule:
+      name: all_of
+      rules:
+        - {name: monotone, column: h_0, key: lambda_ic, direction: increasing, average: true}
+        - {name: monotone, column: ch_pde, key: lambda_ic, direction: increasing, average: true}
+
+  - id: P5b
+    statement: "T5 mean over seeds of $|\\hat q(T)-5|$, threshold: decreases monotonically over $\\lambda_{ic}=0.1\\to100$"
+    data: {csv: posthoc.csv, query: 'group == "T5"', derive: {dq_T: "abs(q_T - 5)"}}
+    expect_rows: 10
+    show: [run_name, lambda_ic, seed, q_T, dq_T]
+    formats: {lambda_ic: g, q_T: .4f, dq_T: .4f}
+    rule: {name: monotone, column: dq_T, key: lambda_ic, direction: decreasing, average: true,
+           key_range: [0.1, 100]}
+    report:
+      - label: "mean $|\\hat q(T)-5|$ at $\\lambda_{ic}=1000$ (no threshold)"
+        data: {csv: posthoc.csv, query: 'group == "T5" and lambda_ic == 1000', derive: {dq_T: "abs(q_T - 5)"}}
+        column: dq_T
+        agg: mean
+        format: .4f
+
+  - id: P5c
+    statement: "$|\\bar v-\\bar h|/\\bar h$ for every T5 run and soft baseline, threshold: $<0.03$ for every run"
+    data: {csv: posthoc.csv, query: 'group in ["T5", "baseline"]', derive: {rel: "abs(v_bar - h_bar) / h_bar"}}
+    expect_rows: 15
+    show: [run_name, v_bar, h_bar, rel]
+    formats: {v_bar: .4f, h_bar: .4f, rel: .4f}
+    rule: {name: all_lt, column: rel, threshold: 0.03}
+
+  - id: P5d
+    statement: "$\\hat q(T)$ of `E02-T5-ic1 s0,s1` versus the 5 baselines, threshold: both inside [min − 0.05, max + 0.05] of the baselines"
+    data: {csv: posthoc.csv, query: 'group == "baseline" or (group == "T5" and lambda_ic == 1)'}
+    expect_rows: 7
+    show: [group, run_name, q_T]
+    formats: {q_T: .4f}
+    rule: {name: within_range_of, column: q_T, a: 'group == "T5"', b: 'group == "baseline"', margin: 0.05}
+
+plots:
+  - out: trajectories.png
+    data: {csv: trajectories.csv, query: 'run_name.str.startswith("E02-T5")'}
+    x: t
+    y: [q_hat, h_hat]
+    y_panels: true
+    group: run_name
+  - out: v_vs_h.png
+    kind: scatter
+    data: {csv: posthoc.csv}
+    x: h_bar
+    y: v_bar
+    group: group
+    diag: true
+  - out: t4_curves.png
+    data: {csv: t4_curves.csv}
+    x: step
+    y: [peak_pos_T, rel_l2_u]
+    y_panels: true
+    group: run_name
+    logy: [rel_l2_u]
+    hline: {peak_pos_T: 5}

@@ -35,5 +35,5 @@ mlartifacts/
 *.pth
 
 # --- Experiment logs ---
-# runner and per-run stdout/stderr of experiments/<id>/run_all.sh
+# sweep runner and per-step stdout/stderr of experiments/<id>/ (python -m bpinn.sweep)
 experiments/*/logs/

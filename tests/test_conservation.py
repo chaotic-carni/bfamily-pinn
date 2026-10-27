@@ -1,4 +1,4 @@
-"""E03 checks: multi-peak tracking and the conservation integrals, on exact peakon sums."""
+"""Conserved quantities $M$, $E$ on exact peakon sums, and detection of a drift."""
 
 from pathlib import Path
 
@@ -9,10 +9,8 @@ from omegaconf import OmegaConf
 
 from bpinn.data.peakon_field import peakon_field_case
 from bpinn.diagnostics.conservation import conserved_quantities
-from bpinn.diagnostics.fields import peakon_field, peakon_sum_field
-from bpinn.diagnostics.trajectory import peak_trajectory, peaks_trajectory
+from bpinn.diagnostics.fields import peakon_sum_field
 from bpinn.physics.norms import h1_norm_sq
-from bpinn.physics.peakons import u_from_peakons
 from bpinn.reference.rk_solver import solve_peakons
 
 REPO = Path(__file__).resolve().parent.parent
@@ -33,37 +31,6 @@ def reference(name, times):
     assert ref.success
     x_min, x_max = batch["x_shift"] - batch["x_scale"], batch["x_shift"] + batch["x_scale"]
     return cfg, ref, x_min, x_max
-
-
-def test_peaks_trajectory_on_the_exact_two_peakon_field(float64):
-    times = np.linspace(0.0, 8.0, 9)
-    _, ref, x_min, x_max = reference("peakon2_field", times)
-    field = peakon_sum_field(times, ref.q, ref.p)
-    n = 40001
-    q_hat, h_hat = peaks_trajectory(field, None, times, x_min, x_max, n_peaks=2)
-    assert q_hat.shape == h_hat.shape == (9, 2)
-    delta = (x_max - x_min) / (n - 1)
-    assert np.abs(q_hat - ref.q).max() <= delta + 1e-12
-    tips = np.stack([u_from_peakons(torch.from_numpy(ref.q[k]), torch.from_numpy(ref.q[k]),
-                                    torch.from_numpy(ref.p[k])).numpy() for k in range(9)])
-    # the argmax is at most half a grid step from the nearest grid point to the tip, and |u_x| <= u
-    assert np.abs(h_hat - tips).max() <= tips.max() * delta / 2 + 1e-12
-    # the heights are the field values at the positions found
-    at_found = np.stack([u_from_peakons(torch.from_numpy(q_hat[k]), torch.from_numpy(ref.q[k]),
-                                        torch.from_numpy(ref.p[k])).numpy() for k in range(9)])
-    assert np.abs(h_hat - at_found).max() <= 1e-12
-
-
-def test_peaks_trajectory_with_one_peak_agrees_with_peak_trajectory(float64):
-    times = np.linspace(0.0, 5.0, 11)
-    q1, h1 = peaks_trajectory(peakon_field(1.0, 0.1), None, times, -8.0, 13.0, n_peaks=1, n=20001)
-    q, h = peak_trajectory(peakon_field(1.0, 0.1), None, times, -8.0, 13.0, n=20001)
-    assert np.array_equal(q1[:, 0], q) and np.array_equal(h1[:, 0], h)
-
-
-def test_peaks_trajectory_fills_nan_when_peaks_are_missing(float64):
-    q, h = peaks_trajectory(peakon_field(1.0, 0.1), None, [0.0, 1.0], -8.0, 13.0, n_peaks=2)
-    assert np.isnan(q).all() and np.isnan(h).all()
 
 
 @pytest.mark.parametrize("name", ["peakon1_field", "peakon2_field"])

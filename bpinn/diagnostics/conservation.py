@@ -1,4 +1,4 @@
-r"""Conserved quantities of Camassa-Holm along a field or trained network (experiment E03):
+r"""Conserved quantities of Camassa-Holm along a field or trained network:
 mass $M(t)=\int u\,dx$ and energy $E(t)=\int (u^2+u_x^2)\,dx$, both constant for exact solutions.
 """
 

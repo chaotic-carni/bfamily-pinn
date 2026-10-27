@@ -12,29 +12,29 @@ bfamily-pinn/
 ├── requirements-lock-linux-cuda.txt  exact versions of the Linux / CUDA environment
 ├── .gitignore                    what git does not track (runs, MLflow, weights, experiment logs)
 ├── bpinn/                        the package
-│   ├── run.py                    the only entry point: config -> run folder (section 3)
+│   ├── run.py                    entry point of one training run: config -> run folder (section 3)
+│   ├── sweep.py                  experiment runner: spec.yaml -> runs, scans, comparisons, measurements, check (section 13)
 │   ├── registry.py               the Registry class used by every registry
 │   ├── autodiff.py               derivative(y, x) by autograd
 │   ├── archive.py                move a bad run to _archive/ with a reason (and undo)
 │   ├── analysis/
-│   │   ├── runs.py               load run folders, metas, metrics, arrays
+│   │   ├── runs.py               load run folders, metas, metrics, arrays; newest finished run by name; load a network
+│   │   ├── measure.py            post-hoc measurements of finished runs (MEASURES registry) -> CSV + long CSV
+│   │   ├── check.py              predictions (data specs, RULES registry), plots -> RESULTS.md
 │   │   ├── peakon_report.py      summary tables and figures of a family -> reports/<family>/
-│   │   ├── e01.py                E01 summary: measured values and PASS/FAIL -> experiments/E01_ch_peakon/results/
-│   │   ├── e02.py                E02 summary: post-hoc peak trajectories, PASS/FAIL -> experiments/E02_ch_peakon_ic/results/
-│   │   ├── e03.py                E03 summary: two-peak tracking, conservation, PASS/FAIL -> experiments/E03_ch_peakon2/results/
 │   │   └── explorer.ipynb        interactive look at finished runs
 │   ├── data/
 │   │   ├── registry.py           CASES, EVALUATORS, TRACKERS
 │   │   ├── toy.py                toy ODE case
 │   │   ├── peakons.py            ODE-PINN peakon case and evaluator
 │   │   └── peakon_field.py       field-PINN peakon case (optional n_data points), evaluator, tracker
-│   ├── diagnostics/              the field-PINN loss, peak and conservation measurements on given fields or saved networks (E01-E03)
-│   │   ├── fields.py             analytic fields: smoothed travelling peakon, Gaussian control, peakon sum from snapshots
+│   ├── diagnostics/              measurements of given fields or saved networks, no training
+│   │   ├── fields.py             analytic fields (FIELDS registry): smoothed travelling peakon, Gaussian control, peakon sum
+│   │   ├── field_scan.py         loss terms and related quantities of a field family over a parameter grid
+│   │   ├── loss_compare.py       loss of saved networks on a chosen case / loss config
 │   │   ├── conservation.py       mass and energy integrals M(t), E(t)
 │   │   ├── loss_eval.py          loss terms of a field, dense-grid residual, travelling-wave integral, peak position
-│   │   ├── trajectory.py         peak position and height over time (highest peak, or the n highest local maxima)
-│   │   ├── t1_loss_vs_speed.py   E01 T1: loss against peak speed
-│   │   └── t3a_loss_comparison.py  loss of saved networks on a chosen case / loss config (E01 T3a, E02 T4a)
+│   │   └── trajectory.py         peak position and height over time (highest peak, or the n highest local maxima)
 │   ├── losses/
 │   │   ├── registry.py           LOSSES
 │   │   ├── toy.py                toy ODE terms
@@ -49,14 +49,14 @@ bfamily-pinn/
 ├── configs/
 │   ├── config.yaml               defaults and top-level settings (seed, dtype, init_from, eval_every, ...)
 │   ├── family/                   holden_raynaud, sandbox, failure_study
-│   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (E01 T2, E03 T6), toy_sin
+│   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (fit by data), toy_sin
 │   ├── model/                    mlp, field_mlp, ode_pinn
 │   ├── loss/                     toy, peakon_ode, peakon_ode_H, ch_field, ch_field_hard, field_data
 │   └── optim/                    adam, lbfgs, adam_lbfgs, peakon
-├── experiments/
+├── experiments/                  one folder per experiment, data only (section 13)
 │   ├── E01_ch_peakon/            failure study of the field PINN on the CH peakon
 │   │   ├── PLAN.md               the brief's context, tests and pre-stated predictions
-│   │   ├── run_all.sh            detached, resumable runner of all E01 steps
+│   │   ├── spec.yaml             steps, measurements, predictions and plots, run by bpinn.sweep
 │   │   ├── logs/                 runner and per-step logs (not tracked)
 │   │   └── results/              CSVs, figures, STATUS.md, RESULTS.md (tracked)
 │   ├── E02_ch_peakon_ic/         hard-IC collapse and the IC-weight trade-off (same layout as E01)
@@ -120,7 +120,7 @@ The configuration system is [Hydra](https://hydra.cc). It merges the chosen file
 
 ## 3. What happens when you launch a run
 
-`bpinn/run.py` is the only entry point. In order, it:
+`bpinn/run.py` is the entry point of one training run (`bpinn/sweep.py` launches it once per `run` step of an experiment, section 13). In order, it:
 
 ```
 1. Hydra builds the final config and creates the run folder
@@ -159,6 +159,9 @@ The config only contains names (`model: ode_pinn`, `loss term: peakon_ode`). A *
 | `TRACKERS` | `bpinn/data/registry.py` | `peakon_field` |
 | `LOSSES` | `bpinn/losses/registry.py` | `toy_ode`, `toy_ic`, `peakon_ode`, `peakon_momentum`, `peakon_hamiltonian`, `ch_pde`, `ch_ic`, `ch_bc`, `field_data` |
 | `OPTIMIZERS` | `bpinn/optim/registry.py` | `adam`, `lbfgs` |
+| `FIELDS` | `bpinn/diagnostics/fields.py` | `peakon_field`, `gaussian_field`, `peakon_sum_field` |
+| `MEASURES` | `bpinn/analysis/measure.py` | `meta`, `evaluator`, `loss_terms`, `u_at`, `peak_position`, `peak_trajectory`, `peaks_trajectory`, `position_at`, `height_at`, `position_error_at`, `mean_speed`, `mean_height`, `speed_height_error`, `n_missing`, `conservation`, `training_curves` |
+| `RULES` | `bpinn/analysis/check.py` | `all_lt`, `all_gt`, `mean_ratio_ge`, `monotone`, `within_range_of`, `argmin_within`, `equal_to_decimals`, `all_of`, `any_of` |
 
 A component registers itself with a decorator:
 
@@ -264,7 +267,7 @@ Physics is kept apart from the learning code, and checked on its own before any 
 
 The ODE right-hand side is written once, in PyTorch, and used both by the reference solver and by the ODE-PINN loss. A bug therefore cannot hide in one copy and not the other.
 
-**Diagnostics (`bpinn/diagnostics/`).** Evaluate the field-PINN loss on any field $u(x,t)$ given as a callable, without training: analytic test fields (`fields.py`), the loss terms of a field, the residual on a dense grid, the travelling-wave integral $I(c,\varepsilon)=\int r(d)^2\,dd$ and the peak position (`loss_eval.py`). The loss terms are the same functions the registered losses call (`ch_field.py`: `ch_pde_of_field` etc.), so each formula exists once. `trajectory.py` gives $\hat q(t)=\arg\max_x u$ and $\hat h(t)=\max_x u$ at a list of times, on the same grid as `peak_position`; `peaks_trajectory` does the same for several peaks: the `n_peaks` highest strict local maxima on the grid, ordered left to right, NaN where fewer are found. `conservation.py` gives the Camassa–Holm invariants $M(t)=\int u\,dx$ and $E(t)=\int(u^2+u_x^2)\,dx$ by the trapezoid rule, $u_x$ by autograd (exact values $2\sum_i p_i$ and `h1_norm_sq`). `fields.peakon_sum_field` turns reference snapshots $q(t), p(t)$ into a field for testing these. `t1_loss_vs_speed.py` is the E01 T1 script. `t3a_loss_comparison.py` evaluates saved networks under a chosen case and loss config (`--case`, `--loss`, repeatable `--group LABEL FAMILY RUN_NAME...`, `--u-at-T`, `--out`); with no options it reproduces E01 T3a. It raises if a network's `hard_ic` differs from the case's.
+**Diagnostics (`bpinn/diagnostics/`).** Evaluate the field-PINN loss on any field $u(x,t)$ given as a callable, without training: analytic test fields (`fields.py`), the loss terms of a field, the residual on a dense grid, the travelling-wave integral $I(c,\varepsilon)=\int r(d)^2\,dd$ and the peak position (`loss_eval.py`). The loss terms are the same functions the registered losses call (`ch_field.py`: `ch_pde_of_field` etc.), so each formula exists once. `trajectory.py` gives $\hat q(t)=\arg\max_x u$ and $\hat h(t)=\max_x u$ at a list of times, on the same grid as `peak_position`; `peaks_trajectory` does the same for several peaks: the `n_peaks` highest strict local maxima on the grid, ordered left to right, NaN where fewer are found. `conservation.py` gives the Camassa–Holm invariants $M(t)=\int u\,dx$ and $E(t)=\int(u^2+u_x^2)\,dx$ by the trapezoid rule, $u_x$ by autograd (exact values $2\sum_i p_i$ and `h1_norm_sq`). `peaks_trajectory(..., min_height=h)` with $h>0$ ignores local maxima below $h$ and keeps the peaks found, NaN after them (so a merged peak is reported as one peak, not as a peak plus a wiggle of height about 0). `fields.peakon_sum_field` turns reference snapshots $q(t), p(t)$ into a field for testing these; the analytic fields are registered in `FIELDS`. `field_scan.py` evaluates a field family over a parameter grid (loss terms, `dense_pde`, `travelling_I`, `n_strip`). `loss_compare.py` evaluates saved networks under a chosen case and loss config (also on the command line: `--case`, `--loss`, repeatable `--group LABEL FAMILY RUN_NAME...`, `--u-at-T`, `--out`). It raises if a network's `hard_ic` differs from the case's.
 
 **Rule:** anything that gradients flow through is written in PyTorch; numpy, scipy and pandas are used only outside training (reference solutions, analysis).
 
@@ -277,7 +280,9 @@ The ODE right-hand side is written once, in PyTorch, and used both by the refere
 - registries: every component is registered, unknown names fail clearly;
 - building blocks: derivatives, model shapes, loss rules (no empty list, no negative weights);
 - physics: hand-computed values, energy conservation, the paper's numbers;
-- the full pipeline: a short run from the command line writes every file; a forced failure is recorded as failed; archive and undo work.
+- the full pipeline: a short run from the command line writes every file; a forced failure is recorded as failed; archive and undo work;
+- diagnostics: residual and loss of analytic fields, peak tracking (`test_trajectory.py`), conservation (`test_conservation.py`), loss comparison (`test_loss_compare.py`), field scan (`test_field_scan.py`);
+- the experiment engine: sweep runner on tiny CPU runs (parallel equals sequential, `init_from` waits, resume, failure handling: `test_sweep.py`), measurements on exact peakon fields (`test_measure.py`), every check rule with a PASS and a FAIL case (`test_check.py`).
 
 Run the tests after any change, before committing.
 
@@ -304,7 +309,7 @@ Run the tests after any change, before committing.
 Add `configs/family/<name>.yaml` containing `name: <name>`. Its runs will go to `runs/<name>/`.
 
 **A new experiment from a brief (`experiments/`)**
-Each brief gets `experiments/<id>_<topic>/` with `PLAN.md` (the predictions, committed before any run), `run_all.sh` (a detached, resumable runner), `logs/` (not tracked) and `results/` (tracked, written by a summary module in `bpinn/analysis/`). Files under `experiments/*/results/` do not count towards `git_dirty`, so a runner can write results while its runs still record clean code; any other change, including to `run_all.sh`, does.
+Each brief gets `experiments/<id>_<topic>/` with `PLAN.md` (the predictions, committed before any run), `spec.yaml` (section 13), `logs/` (not tracked) and `results/` (tracked, written by the sweep). No experiment-specific Python: if an experiment needs a measurement or rule the engine lacks, add it as a generic, tested registry entry (`MEASURES` in `analysis/measure.py`, `RULES` in `analysis/check.py`, `FIELDS` in `diagnostics/fields.py`). Files under `experiments/*/results/` do not count towards `git_dirty`, so the sweep can write results while its runs still record clean code; any other change, including to `spec.yaml`, does.
 
 ---
 
@@ -318,7 +323,310 @@ Each brief gets `experiments/<id>_<topic>/` with `PLAN.md` (the predictions, com
 
 ---
 
+## 13. How to run an experiment
+
+An experiment is data, not code: `experiments/<name>/spec.yaml` says what to train, what to measure and what was predicted; `PLAN.md` holds the plan; `results/` holds what the engine writes. Launch detached:
+
+```
+tmux new-session -d -s <session> 'source ~/venvs/bpinn/bin/activate && python -m bpinn.sweep experiments/<name>/spec.yaml --jobs 3'
+```
+
+and check on it with `cat experiments/<name>/results/STATUS.md` or `tail -n 30 experiments/<name>/logs/runner.log`.
+
+**The runner (`bpinn/sweep.py`).** It goes through `steps` in order.
+- `--jobs N` (default 1) runs up to N `run` steps at once, each its own `python -m bpinn.run` process. A run with `init_from` waits for its source step. Every other step waits until all steps listed before it have ended, and these steps run one at a time.
+- **Resuming.** A second launch skips a `run` step whose `run_name` already has a finished run in its family. `scan`, `compare` and `measure` steps are skipped if their output file exists; `check` always runs. To redo a measurement, move its CSV away first.
+- **Failures.** A step that fails is logged as FAILED and the runner goes on. Runs whose `init_from` source failed, or has no finished checkpoint, are SKIPPED.
+- **Records.** `results/STATUS.md` has one row per step (status, run folder or output, note) and is rewritten on every change. `logs/runner.log` and one log per step live in `logs/` (not tracked).
+- **Commit.** At the end the runner commits `results/` with the message `<name>: results`, by explicit path and only if something changed. It never pushes. `commit: false` in the spec turns this off.
+- **Run folders.** Each run's folder name takes the launch time, made unique per launch, so parallel runs never share a folder.
+- **Options.** `--out DIR` writes `results/` and `logs/` under DIR and does not commit: use it to regenerate an experiment elsewhere. `--runs-root DIR` reads and writes run folders under DIR instead of `runs/`. `--step NAME` executes one non-run step in place.
+
+**Step types.**
+
+| type | does | keys |
+|---|---|---|
+| `run` | one training run | `run_name`, `overrides` (Hydra, after `common`), optional `init_from: {run_name, family}`, `note` |
+| `scan` | `diagnostics/field_scan.py`: a `FIELDS` family over a grid | `name`, `out`, `case`, `field`, `grid`, `quantities` (`loss_terms`, `dense_pde`, `travelling_I`, `n_strip`), `fixed`, `device` (default cpu) |
+| `compare` | `diagnostics/loss_compare.py` | `name`, `out`, `case`, `loss`, `groups: [{label, family, run_names}]`, `u_at_T` |
+| `measure` | `analysis/measure.py` | `name`, `out`, `long_out`, `select`, `measures`, `n_t` (time grid on $[0,T]$, default 201), `case` (`own` or a case name), `sort_by` |
+| `check` | `analysis/check.py`: `predictions` and `plots` → `RESULTS.md` | `name` |
+
+**Matrix.** Any list entry that is a dict with a `matrix` key becomes one entry per matrix point, with `{k}` (or `{k:fmt}`) filled in everywhere inside it. A string that is exactly `"{k}"` keeps the value's type. A matrix is either a dict of lists (the product, first key outermost) or a list of dicts (explicit points). Other braces, such as LaTeX, are left alone.
+
+**Measurements (`MEASURES`).** Rows: `group` (if any selection has one), the constant `columns`, `run_name`, `run`, then the measurement columns in order. Time series go to `long_out` with `run_name` and then `t` or `step`. `t: T` means the case's $t_{max}$; times snap to the nearest grid time.
+
+| name | columns |
+|---|---|
+| `meta` {keys: {col: dotted key}} | values of `meta.json` (`final.*`, `init_eval.*`, `end_eval.*`), NaN if absent |
+| `evaluator` {keys} | the case evaluator's metrics (`rel_l2_u`, `h1_rel_max`) |
+| `loss_terms` {terms \| loss, total} | unweighted terms (weight-1 names, or a loss config with its weights), `total` if asked |
+| `u_at` {x, t} | `u_{x}_T` |
+| `peak_position` {t, column, n} | argmax of $u(\cdot,t)$ |
+| `peak_trajectory` {n, long} / `peaks_trajectory` {n_peaks, n, min_height, long} | none; store $\hat q,\hat h$ for the summaries below, `long` adds them to the long table |
+| `position_at`, `height_at` {t, columns} | one column per peak |
+| `position_error_at` {t, columns} | $\lvert\hat q_i(t)-q_i(t)\rvert$ against the RK reference |
+| `mean_speed`, `mean_height` {t0, t1, column, peak} | mean speed and height over a window |
+| `speed_height_error` {dt, t0, t1, columns} | per peak, median $\lvert\hat v_i-\hat h_i\rvert/\hat h_i$ ($\hat v_i$ by central difference over $\pm$dt), times with all peaks found |
+| `n_missing` {column} | times with a peak missing |
+| `conservation` {n, long} | `M0_rel`, `E0_rel` (relative to exact), `M_drift`, `E_drift`; `long` adds $M$, $E$ |
+| `training_curves` {columns, dropna} | rows of `metrics.csv` into the long table |
+
+**Predictions.** Each has `id`, `statement`, `data`, `rule`, and optionally `show`, `formats`, `expect_rows` and `report`. The verdict is PASS, FAIL or MISSING: MISSING when the rule has no rows to judge or the row count differs from `expect_rows`.
+
+A data spec is applied in this order:
+1. `csv` (a file in `results/`) or `concat` (a list of data specs);
+2. `query` (pandas, python engine);
+3. `rename`;
+4. `assign` (constant columns);
+5. `extract` {new: [column, regex]};
+6. `derive` {new: expression};
+7. `groupby` with `agg` {new: [fn, column, (query)]}, where fn is mean, min, max, median, sum, count, first, or argmin/argmax with a key column;
+8. `post` (expressions after aggregation);
+9. `sort`;
+10. `columns`.
+
+**Rules (`RULES`).** `where` limits the rows any rule looks at.
+
+| rule | passes when |
+|---|---|
+| `all_lt` / `all_gt` {column, threshold} | every row's value is below / above the threshold; the threshold is a number or `{agg, column, where}` (e.g. the mean of the baselines) |
+| `mean_ratio_ge` {column, a, b, k} | mean over rows `a` $\geq k\times$ mean over rows `b` |
+| `monotone` {column, key, direction, order, average, key_range, per} | the values are strictly monotone over the key in the given order; `average` takes means over equal keys first, `key_range` keeps keys in $[lo,hi]$, `per` checks each group separately |
+| `within_range_of` {column, a, b, margin} | every value of `a` lies in $[\min b-lo,\ \max b+hi]$ |
+| `argmin_within` {value, key, interval, per} | the key at the minimum lies in the interval, for each `per` value |
+| `equal_to_decimals` {column, a, b, decimals} | the single rows `a` and `b` are equal after rounding |
+| `all_of` / `any_of` {rules, per_row} | all / any of the sub-rules pass; with `per_row` the row-wise sub-rules are combined row by row and every row must pass |
+
+Additions to the brief's list, each generic: a threshold given as an aggregate of other rows (E03 P8a), `per` on `monotone` (E03 P8b), the `extract` transform, and `report` lines.
+
+**Plots.** Each entry of `plots` has `out`, `data`, `x` and `y` (a column or a list). Optional keys:
+- `kind`: `line` or `scatter`;
+- `group`: one series per value of a column;
+- `panels`: one panel per value of a column, or `y_panels: true` for one panel per y column;
+- `logy`, `hline`, `diag` (a $y=x$ line), `title`.
+
+**RESULTS.md** holds:
+1. the summary table (id, result);
+2. one section per prediction: data table, threshold, the rule's values, verdict;
+3. the plots;
+4. the run folders used, taken from the `run_name` and `run` columns of the step outputs.
+
+It has no prose.
+
+**Full example: `experiments/E01_ch_peakon/spec.yaml`, annotated.**
+
+```yaml
+# E01: CH single peakon, field PINN failure study. Plan and thresholds: PLAN.md.
+# Run: python -m bpinn.sweep experiments/E01_ch_peakon/spec.yaml --jobs 3
+name: E01                      # short id: run notes "E01 <run_name>", commit "E01: results"
+title: E01 results             # first heading of RESULTS.md
+# Hydra overrides given to every run step (family decides where runs go and where
+# finished runs are looked up). Optional: note (template, default "{experiment} {run_name}"),
+# commit (default true), runs_root (default runs).
+common: [family=failure_study, model=field_mlp, optim=peakon, dtype=float64, device=cuda]
+
+steps:
+  # T1: loss of the travelling field u_{c,eps} against the speed c, no training
+  - type: scan                 # analytic field family over a grid (bpinn/diagnostics/field_scan.py)
+    name: T1
+    out: t1_loss_vs_speed.csv
+    case: peakon1_field
+    field: peakon_field
+    grid:                        # product of the lists, first key outermost; passed to FIELDS[field]
+      eps: [0.0, 0.3, 0.1, 0.03, 0.01]
+      c: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0,
+          1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0]
+    quantities:                  # one or more columns each, in order
+      - {name: loss_terms, terms: [ch_pde, ch_ic, ch_bc]}
+      - dense_pde
+      - travelling_I
+      - {name: n_strip, width: 3}
+
+  # T2: fit the exact solution by data, soft and hard IC
+  - type: run                  # one python -m bpinn.run per matrix point
+    matrix: {k: [0, 1, 2]}       # {k} below is filled in; a list of dicts gives explicit points
+    run_name: "E01-T2-soft s{k}"  # identity: skipped if a finished run with this name exists
+    overrides: ["seed={k}", case=peakon1_field_data, loss=field_data, eval_every=500]
+  - type: run
+    matrix: {k: [0, 1, 2]}
+    run_name: "E01-T2-hard s{k}"
+    overrides: ["seed={k}", case=peakon1_field_hard_data, loss=field_data, eval_every=500]
+
+  # T3a: standard soft-IC PINN loss of the near-true networks against the trained baselines
+  - type: compare              # loss of saved networks on one case / loss config (loss_compare.py)
+    name: T3a
+    out: t3a_loss_comparison.csv
+    case: peakon1_field
+    loss: ch_field
+    groups:
+      - {label: T2-soft, family: failure_study,
+         run_names: ["E01-T2-soft s0", "E01-T2-soft s1", "E01-T2-soft s2"]}
+      - {label: baseline, family: holden_raynaud,
+         run_names: ["peakon1_field s0", "peakon1_field s1", "peakon1_field s2",
+                     "peakon1_field s3", "peakon1_field s4"]}
+
+  # T3: warm start from T2-soft, train on the PINN loss only
+  - type: run
+    matrix: {k: [0, 1, 2]}
+    run_name: "E01-T3-soft s{k}"
+    init_from: {run_name: "E01-T2-soft s{k}"}   # waits for that step; resolved to its newest
+                                                 # finished folder (optional family:, default the run's)
+    overrides: ["seed={k}", case=peakon1_field, loss=ch_field, eval_every=100]
+
+  # meta.json values and training curves of the E01 runs
+  - type: measure              # post-hoc measurements of finished runs (bpinn/analysis/measure.py)
+    name: runs
+    out: runs.csv
+    long_out: curves.csv         # time series (here training curves), long format
+    select:                      # run_names (or glob, where), optional group label and constant columns
+      - {matrix: {k: [0, 1, 2]}, group: T2-soft, family: failure_study,
+         run_names: ["E01-T2-soft s{k}"], columns: {seed: "{k}"}}
+      - {matrix: {k: [0, 1, 2]}, group: T2-hard, family: failure_study,
+         run_names: ["E01-T2-hard s{k}"], columns: {seed: "{k}"}}
+      - {matrix: {k: [0, 1, 2]}, group: T3-soft, family: failure_study,
+         run_names: ["E01-T3-soft s{k}"], columns: {seed: "{k}"}}
+    measures:
+      - name: meta
+        keys: {rel_l2_u: final.rel_l2_u,
+               start_rel_l2_u: init_eval.rel_l2_u, end_rel_l2_u: end_eval.rel_l2_u,
+               start_peak_pos_T: init_eval.peak_pos_T, end_peak_pos_T: end_eval.peak_pos_T}
+      - {name: training_curves, columns: [peak_pos_T, rel_l2_u], dropna: rel_l2_u}
+
+  - type: check                # predictions and plots below -> RESULTS.md (always re-run)
+    name: summary
+
+predictions:                     # evaluated by the check step, in this order
+  - id: P1a
+    statement: "`ch_pde` at $\\varepsilon=0$, threshold: all $< 10^{-10}$ (collocation and dense grid)"
+    data: {csv: t1_loss_vs_speed.csv, query: "eps == 0", sort: c}   # a data spec
+    expect_rows: 21              # other row counts give MISSING
+    show: [c, ch_pde, dense_pde] # columns printed ([] prints no data table)
+    formats: {c: .1f, ch_pde: .3e, dense_pde: .3e}   # also used for the rule's values
+    rule:
+      name: all_of
+      rules:
+        - {name: all_lt, column: ch_pde, threshold: 1.0e-10}
+        - {name: all_lt, column: dense_pde, threshold: 1.0e-10}
+
+  - id: P1b
+    statement: "$\\arg\\min_c I(c,\\varepsilon)$, threshold: within $\\pm 0.25$ of 1 for every $\\varepsilon>0$"
+    data: {csv: t1_loss_vs_speed.csv, query: "eps > 0"}
+    expect_rows: 84
+    show: []
+    formats: {c: .1f, I: .3e, eps: g}
+    rule: {name: argmin_within, value: I, key: c, per: eps, interval: [0.75, 1.25]}
+
+  - id: P1c
+    statement: "$K_I(\\varepsilon)=I(0,\\varepsilon)/\\min_c I(c,\\varepsilon)$, threshold: increases monotonically as $\\varepsilon$ goes 0.3 → 0.01"
+    data:
+      csv: t1_loss_vs_speed.csv
+      query: "eps > 0"
+      groupby: eps
+      agg: {I_0: [first, I, "c == 0"], I_min: [min, I]}   # per group; third element: query inside the group
+      post: {K_I: "I_0 / I_min"}   # expressions after aggregation (derive: before)
+    expect_rows: 4
+    show: [eps, K_I]
+    formats: {eps: g, K_I: .3e}
+    rule: {name: monotone, column: K_I, key: eps, order: descending, direction: increasing}
+
+  - id: P1d
+    statement: "$K_{col}/K_I$, threshold: $|K_{col}/K_I-1|<0.5$ at $\\varepsilon=0.3$ and $>0.5$ at $\\varepsilon=0.01$"
+    data:
+      csv: t1_loss_vs_speed.csv
+      query: "eps > 0"
+      groupby: eps
+      agg: {I_0: [first, I, "c == 0"], I_min: [min, I],
+            col_0: [first, ch_pde, "c == 0"], col_min: [min, ch_pde]}
+      post: {K_I: "I_0 / I_min", K_col: "col_0 / col_min", ratio: "K_col / K_I", dev: "abs(ratio - 1)"}
+    expect_rows: 4
+    show: [eps, K_col, K_I, ratio, dev]
+    formats: {eps: g, K_col: .3e, K_I: .3e, ratio: .4f, dev: .4f}
+    rule:
+      name: all_of
+      rules:
+        - {name: all_lt, column: dev, threshold: 0.5, where: "eps == 0.3"}
+        - {name: all_gt, column: dev, threshold: 0.5, where: "eps == 0.01"}
+
+  - id: P2a
+    statement: "`E01-T2-hard`, threshold: all 3 seeds `rel_l2_u` $> 0.3$"
+    data: {csv: runs.csv, query: 'group == "T2-hard"'}
+    expect_rows: 3
+    show: [seed, rel_l2_u, end_peak_pos_T]
+    formats: {rel_l2_u: .4f, end_peak_pos_T: .4f}
+    rule: {name: all_gt, column: rel_l2_u, threshold: 0.3}
+
+  - id: P2b
+    statement: "`E01-T2-soft`, threshold: all 3 seeds `rel_l2_u` $< 0.05$ and $|$`peak_pos_T`$-5|<0.1$ (end of training)"
+    data: {csv: runs.csv, query: 'group == "T2-soft"', derive: {dpos: "abs(end_peak_pos_T - 5)"}}
+    expect_rows: 3
+    show: [seed, rel_l2_u, end_peak_pos_T, dpos]
+    formats: {rel_l2_u: .4f, end_peak_pos_T: .4f, dpos: .4f}
+    rule:
+      name: all_of
+      per_row: true
+      rules:
+        - {name: all_lt, column: rel_l2_u, threshold: 0.05}
+        - {name: all_lt, column: dpos, threshold: 0.1}
+
+  - id: P3a
+    statement: "mean total soft-IC PINN loss, threshold: T2-soft mean $\\geq$ baseline mean"
+    data: {csv: t3a_loss_comparison.csv}
+    expect_rows: 8
+    show: [group, run_name, total, ch_pde, ch_ic, ch_bc, rel_l2_u, h1_rel_max, peak_pos_T]
+    formats: {total: .3e, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e, rel_l2_u: .4f, h1_rel_max: .4f,
+              peak_pos_T: .4f}
+    rule: {name: mean_ratio_ge, column: total, a: 'group == "T2-soft"', b: 'group == "baseline"', k: 1}
+    report:                      # extra values printed without threshold
+      - label: "`ch_pde` of the exact kink $u^*$ (T1, $c=1$, $\\varepsilon=0$)"
+        data: {csv: t1_loss_vs_speed.csv, query: "eps == 0 and c == 1"}
+        column: ch_pde
+        format: .3e
+
+  - id: P3b
+    statement: "`E01-T3-soft` start (warm-start network, before step 0) versus end, threshold: all 3 seeds $|$end `peak_pos_T`$-5|>0.5$ or end `rel_l2_u` $>2\\times$ start"
+    data:
+      csv: runs.csv
+      query: 'group == "T3-soft"'
+      derive: {dpos: "abs(end_peak_pos_T - 5)", ratio: "end_rel_l2_u / start_rel_l2_u"}
+    expect_rows: 3
+    show: [seed, start_peak_pos_T, end_peak_pos_T, start_rel_l2_u, end_rel_l2_u, dpos, ratio]
+    formats: {start_peak_pos_T: .4f, end_peak_pos_T: .4f, start_rel_l2_u: .4f, end_rel_l2_u: .4f,
+              dpos: .4f, ratio: .4f}
+    rule:
+      name: any_of
+      per_row: true
+      rules:
+        - {name: all_gt, column: dpos, threshold: 0.5}
+        - {name: all_gt, column: ratio, threshold: 2}
+
+plots:                           # drawn by the check step, embedded in RESULTS.md
+  - out: t1_loss_vs_speed.png
+    data: {csv: t1_loss_vs_speed.csv}
+    x: c
+    y: [ch_pde, dense_pde]
+    panels: eps
+    logy: true
+  - out: t3_curves.png
+    data: {csv: curves.csv, query: 'run_name.str.startswith("E01-T3")'}
+    x: step
+    y: [peak_pos_T, rel_l2_u]
+    y_panels: true
+    group: run_name
+    logy: [rel_l2_u]
+    hline: {peak_pos_T: 5}
+```
+
+---
+
 ## Changelog
+
+**2026-10-27: Generic experiment engine: sweep, measure, check; E01-E03 as specs**
+- `bpinn/sweep.py`: an experiment runner driven by `experiments/<name>/spec.yaml`, with `run`, `scan`, `compare`, `measure` and `check` steps, `--jobs`, resuming, failure handling, `STATUS.md` and the results commit (section 13). It replaces the `run_all.sh` scripts.
+- `bpinn/analysis/measure.py` (`MEASURES` registry), `bpinn/analysis/check.py` (data specs, `RULES` registry, plots, `RESULTS.md`), `bpinn/diagnostics/field_scan.py` (with a `FIELDS` registry in `fields.py`). `t3a_loss_comparison.py` is renamed `loss_compare.py`; its groups are now required. `analysis/runs.py` gains `finished_runs`, `latest_finished` and `load_network`.
+- `peaks_trajectory` gets `min_height` (default 0: no filter, the old behaviour).
+- Removed: `analysis/e01.py`, `e02.py`, `e03.py`, `diagnostics/t1_loss_vs_speed.py`, `experiments/*/run_all.sh`. `tests/test_e02.py` and `test_e03.py` are split by topic into `test_trajectory.py`, `test_conservation.py` and `test_loss_compare.py`; new tests are `test_sweep.py`, `test_measure.py`, `test_check.py` and `test_field_scan.py`.
+- E01, E02 and E03 are now `spec.yaml` files. Regenerated without retraining, every committed CSV, every verdict and every printed number is reproduced. The new `RESULTS.md` layout drops the earlier tables that had no threshold (E01 T1 pivots, E03 hard-baseline positions and peakon1 conservation); that data is in the CSVs. New measurement CSVs, two per experiment: E01 `runs.csv` and `curves.csv`, E02 `t4_end.csv` and `t4_curves.csv`, E03 `t7_eval.csv` and `t7_curves.csv`.
 
 **2026-10-27: E03: peakon2 configs, multi-peak tracking, conservation integrals, plan**
 - Case configs `peakon2_field_data`, `peakon2_field_hard_data` (`n_data: 20000`, `id: peakon2`).

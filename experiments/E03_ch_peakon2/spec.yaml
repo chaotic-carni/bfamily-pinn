@@ -1,0 +1,231 @@
+# E03: CH two-peakon overtaking. Plan and thresholds: PLAN.md.
+# Run: python -m bpinn.sweep experiments/E03_ch_peakon2/spec.yaml --jobs 3
+name: E03
+title: E03 results
+common: [family=failure_study, model=field_mlp, optim=peakon, dtype=float64, device=cuda]
+
+steps:
+  # T6: fit the exact two-peakon solution by data, soft and hard IC
+  - type: run
+    matrix: {k: [0, 1, 2]}
+    run_name: "E03-T6-soft s{k}"
+    overrides: ["seed={k}", case=peakon2_field_data, loss=field_data, eval_every=500]
+  - type: run
+    matrix: {k: [0, 1, 2]}
+    run_name: "E03-T6-hard s{k}"
+    overrides: ["seed={k}", case=peakon2_field_hard_data, loss=field_data, eval_every=500]
+
+  # T6a: PINN loss of the near-true networks against the trained baselines
+  - type: compare
+    name: T6a-soft
+    out: t6a_soft.csv
+    case: peakon2_field
+    loss: ch_field
+    groups:
+      - {label: T6-soft, family: failure_study,
+         run_names: ["E03-T6-soft s0", "E03-T6-soft s1", "E03-T6-soft s2"]}
+      - {label: baseline, family: holden_raynaud,
+         run_names: ["peakon2_field s0", "peakon2_field s1", "peakon2_field s2",
+                     "peakon2_field s3", "peakon2_field s4"]}
+  - type: compare
+    name: T6a-hard
+    out: t6a_hard.csv
+    case: peakon2_field_hard
+    loss: ch_field_hard
+    groups:
+      - {label: T6-hard, family: failure_study,
+         run_names: ["E03-T6-hard s0", "E03-T6-hard s1", "E03-T6-hard s2"]}
+      - {label: baseline-hard, family: holden_raynaud,
+         run_names: ["peakon2_field_hard s0", "peakon2_field_hard s1", "peakon2_field_hard s2",
+                     "peakon2_field_hard s3", "peakon2_field_hard s4"]}
+
+  # T7: warm start from T6-soft, train on the PINN loss only
+  - type: run
+    matrix: {k: [0, 1, 2]}
+    run_name: "E03-T7-soft s{k}"
+    init_from: {run_name: "E03-T6-soft s{k}"}
+    overrides: ["seed={k}", case=peakon2_field, loss=ch_field, eval_every=100]
+
+  # T8: IC weight; loss.terms.1 is ch_ic in ch_field.yaml
+  - type: run
+    matrix: [{w: 1, k: 0}, {w: 10, k: 0}, {w: 100, k: 0}, {w: 10, k: 1}, {w: 100, k: 1}]
+    run_name: "E03-T8-ic{w} s{k}"
+    overrides: ["seed={k}", case=peakon2_field, loss=ch_field, eval_every=100, "loss.terms.1.weight={w}"]
+
+  # post-hoc two-peak tracking, conservation, errors and loss terms
+  - type: measure
+    name: posthoc
+    out: posthoc.csv
+    long_out: curves.csv
+    n_t: 401
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: T6-soft, family: failure_study,
+         run_names: ["E03-T6-soft s{k}"], columns: {label: "s{k}"}}
+      - {matrix: {k: [0, 1, 2]}, group: T6-hard, family: failure_study,
+         run_names: ["E03-T6-hard s{k}"], columns: {label: "s{k}"}}
+      - {matrix: {k: [0, 1, 2]}, group: T7, family: failure_study,
+         run_names: ["E03-T7-soft s{k}"], columns: {label: "s{k}"}}
+      - {matrix: [{w: 1, k: 0}, {w: 10, k: 0}, {w: 100, k: 0}, {w: 10, k: 1}, {w: 100, k: 1}],
+         group: T8, family: failure_study, run_names: ["E03-T8-ic{w} s{k}"], columns: {label: "ic{w} s{k}"}}
+      - {matrix: {k: [0, 1, 2, 3, 4]}, group: baseline, family: holden_raynaud,
+         run_names: ["peakon2_field s{k}"], columns: {label: "s{k}"}}
+      - {matrix: {k: [0, 1, 2, 3, 4]}, group: baseline-hard, family: holden_raynaud,
+         run_names: ["peakon2_field_hard s{k}"], columns: {label: "s{k}"}}
+    measures:
+      - {name: peaks_trajectory, n_peaks: 2, long: {q: "q{i}", h: "h{i}"}}
+      - {name: speed_height_error, dt: 0.1, t0: 0.2, t1: 7.8, columns: [speed_err_1, speed_err_2]}
+      - {name: position_at, t: T, columns: [q1_T, q2_T]}
+      - {name: height_at, t: T, columns: [h1_T, h2_T]}
+      - {name: position_error_at, t: T, columns: [dq1_T, dq2_T]}
+      - n_missing
+      - {name: conservation, long: true}
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, terms: [ch_pde, ch_ic, ch_bc]}
+
+  # conservation of the E01/E02 peakon1 runs and the peakon1 soft baselines (no threshold)
+  - type: measure
+    name: peakon1_conservation
+    out: peakon1_conservation.csv
+    n_t: 401
+    sort_by: run_name
+    select:
+      - {family: failure_study, glob: ["E01-*", "E02-*"], where: {case.id: peakon1}}
+      - {matrix: {k: [0, 1, 2, 3, 4]}, family: holden_raynaud, run_names: ["peakon1_field s{k}"]}
+    measures: [conservation]
+
+  # T7 start and end (meta.json init_eval, end_eval) and training curves
+  - type: measure
+    name: t7_eval
+    out: t7_eval.csv
+    long_out: t7_curves.csv
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: T7, family: failure_study,
+         run_names: ["E03-T7-soft s{k}"], columns: {label: "s{k}"}}
+    measures:
+      - {name: meta, keys: {start_rel_l2_u: init_eval.rel_l2_u, end_rel_l2_u: end_eval.rel_l2_u}}
+      - {name: training_curves, columns: [rel_l2_u], dropna: rel_l2_u}
+
+  - type: check
+    name: summary
+
+predictions:
+  - id: P6a
+    statement: "T6, threshold: all 6 runs `rel_l2_u` $<0.05$ and both $|\\hat q_i(8)-q_i(8)|<0.1$"
+    data: {csv: posthoc.csv, query: 'group in ["T6-soft", "T6-hard"]'}
+    expect_rows: 6
+    show: [run_name, rel_l2_u, dq1_T, dq2_T]
+    formats: {rel_l2_u: .4f, dq1_T: .4f, dq2_T: .4f}
+    rule:
+      name: all_of
+      per_row: true
+      rules:
+        - {name: all_lt, column: rel_l2_u, threshold: 0.05}
+        - {name: all_lt, column: dq1_T, threshold: 0.1}
+        - {name: all_lt, column: dq2_T, threshold: 0.1}
+
+  - id: P6b
+    statement: "`t6a_soft` mean `total`, threshold: T6-soft mean $\\geq$ baseline mean"
+    data: {csv: t6a_soft.csv}
+    expect_rows: 8
+    show: [group, run_name, total, ch_pde, ch_ic, ch_bc, rel_l2_u, peak_pos_T]
+    formats: {total: .3e, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e, rel_l2_u: .4f, peak_pos_T: .4f}
+    rule: {name: mean_ratio_ge, column: total, a: 'group == "T6-soft"', b: 'group == "baseline"', k: 1}
+
+  - id: P6c
+    statement: "`t6a_hard` mean `total`, threshold: T6-hard mean $\\geq 100\\times$ baseline-hard mean"
+    data: {csv: t6a_hard.csv}
+    expect_rows: 8
+    show: [group, run_name, total, ch_pde, ch_bc, rel_l2_u, peak_pos_T]
+    formats: {total: .3e, ch_pde: .3e, ch_bc: .3e, rel_l2_u: .4f, peak_pos_T: .4f}
+    rule: {name: mean_ratio_ge, column: total, a: 'group == "T6-hard"', b: 'group == "baseline-hard"', k: 100}
+
+  - id: P6d
+    statement: "T7 `rel_l2_u` start (`init_eval`) versus end (`end_eval`), threshold: all 3 seeds end $>2\\times$ start"
+    data: {csv: t7_eval.csv, derive: {ratio: "end_rel_l2_u / start_rel_l2_u"}}
+    expect_rows: 3
+    show: [label, start_rel_l2_u, end_rel_l2_u, ratio]
+    formats: {start_rel_l2_u: .4f, end_rel_l2_u: .4f, ratio: .4f}
+    rule: {name: all_gt, column: ratio, threshold: 2}
+
+  - id: P6e
+    statement: "T7 end `rel_l2_u` versus the 5 soft baselines, threshold: all 3 seeds inside [min − 0.1, max + 0.1] of the baselines"
+    data:
+      concat:
+        - {csv: posthoc.csv, query: 'group == "baseline"', columns: [group, run_name, rel_l2_u]}
+        - {csv: t7_eval.csv, rename: {end_rel_l2_u: rel_l2_u}, columns: [group, run_name, rel_l2_u]}
+    expect_rows: 8
+    formats: {rel_l2_u: .4f}
+    rule: {name: within_range_of, column: rel_l2_u, a: 'group == "T7"', b: 'group == "baseline"', margin: 0.1}
+
+  - id: P7a
+    statement: "median per-peak $|\\hat v_i-\\hat h_i|/\\hat h_i$ over $t\\in[0.2,7.8]$ (both peaks found), threshold: $<0.05$ for both peaks in every T7, T8 and soft baseline run"
+    data: {csv: posthoc.csv, query: 'group in ["T7", "T8", "baseline"]'}
+    expect_rows: 13
+    show: [run_name, speed_err_1, speed_err_2, n_missing]
+    formats: {speed_err_1: .4f, speed_err_2: .4f}
+    rule:
+      name: all_of
+      per_row: true
+      rules:
+        - {name: all_lt, column: speed_err_1, threshold: 0.05}
+        - {name: all_lt, column: speed_err_2, threshold: 0.05}
+
+  - id: P7b
+    statement: "soft baselines $E(0)$ relative to exact, threshold: all 5 below exact by more than 1% ($E(0)/E_{exact}<0.99$)"
+    data: {csv: posthoc.csv, query: 'group == "baseline"'}
+    expect_rows: 5
+    show: [run_name, E0_rel, M0_rel]
+    formats: {E0_rel: .4f, M0_rel: .4f}
+    rule: {name: all_lt, column: E0_rel, threshold: 0.99}
+
+  - id: P8a
+    statement: "T8 ic10 `rel_l2_u` versus the soft baseline mean, threshold: both ic10 runs below the baseline mean"
+    data: {csv: posthoc.csv, query: 'group == "baseline" or label in ["ic10 s0", "ic10 s1"]'}
+    expect_rows: 7
+    show: [group, run_name, rel_l2_u]
+    formats: {rel_l2_u: .4f}
+    rule:
+      name: all_lt
+      column: rel_l2_u
+      where: 'group == "T8"'
+      threshold: {agg: mean, column: rel_l2_u, where: 'group == "baseline"'}
+
+  - id: P8b
+    statement: "T8 max relative drift of $E$, threshold: for each seed ic100 drift $>$ ic10 drift"
+    data:
+      csv: posthoc.csv
+      query: 'label in ["ic10 s0", "ic100 s0", "ic10 s1", "ic100 s1"]'
+      extract: {lambda_ic: [label, 'ic(\d+) '], seed: [label, 's(\d+)$']}
+    expect_rows: 4
+    show: [run_name, lambda_ic, seed, E_drift]
+    formats: {E_drift: .3e}
+    rule: {name: monotone, column: E_drift, key: lambda_ic, per: seed, direction: increasing}
+
+  - id: P8c
+    statement: "`E03-T8-ic1 s0` versus `peakon2_field s0` final `rel_l2_u`, threshold: equal to 4 decimal places"
+    data: {csv: posthoc.csv, query: 'run_name in ["E03-T8-ic1 s0", "peakon2_field s0"]'}
+    expect_rows: 2
+    show: []
+    formats: {rel_l2_u: .6f}
+    rule: {name: equal_to_decimals, column: rel_l2_u, a: 'run_name == "E03-T8-ic1 s0"',
+           b: 'run_name == "peakon2_field s0"', decimals: 4}
+
+plots:
+  - out: trajectories.png
+    data: {csv: curves.csv}
+    x: t
+    y: [q1, q2, h1, h2]
+    y_panels: true
+    group: run_name
+  - out: conservation.png
+    data: {csv: curves.csv}
+    x: t
+    y: [M, E]
+    y_panels: true
+    group: run_name
+  - out: t7_curves.png
+    data: {csv: t7_curves.csv}
+    x: step
+    y: rel_l2_u
+    group: run_name
+    logy: true

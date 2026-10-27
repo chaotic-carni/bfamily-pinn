@@ -1,5 +1,5 @@
-"""E01 T0 checks: the residual and loss of arbitrary fields, the data term, warm start, eval
-tracking, and that every default reproduces the code as it was before E01."""
+"""Residual and loss of arbitrary fields, the data term, warm start, eval tracking, and golden
+values showing that every default reproduces the code as it was before E01."""
 
 import json
 import subprocess

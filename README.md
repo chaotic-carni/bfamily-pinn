@@ -106,6 +106,17 @@ runs/<family>/<date>_<time>_<model>_<case>_s<seed>/
 - MLflow dashboard: `mlflow ui --backend-store-uri sqlite:///mlflow.db`.
 - Archive a bad run (moved, never deleted): `python -m bpinn.archive <run-folder> --reason "..."`, undo with `--undo`.
 
+## Experiments
+
+An experiment is data only: `experiments/<name>/spec.yaml` (runs, measurements, predictions),
+`PLAN.md` and `results/`. Run it with the sweep runner, detached so it survives the terminal:
+
+```
+tmux new-session -d -s <session> 'source ~/venvs/bpinn/bin/activate && python -m bpinn.sweep experiments/<name>/spec.yaml --jobs 3'
+```
+
+Progress: `experiments/<name>/results/STATUS.md` and `experiments/<name>/logs/runner.log`. A second launch skips what is finished. The spec format, step types and rules are in [docs/STRUCTURE.md](docs/STRUCTURE.md) ("How to run an experiment").
+
 ## Layout
 
 Details in [docs/STRUCTURE.md](docs/STRUCTURE.md).
@@ -120,8 +131,11 @@ bpinn/
   optim/       Adam and L-BFGS builders
   training/    trainer (optimizer stages, loss terms by name)
   tracking/    run folder, metadata, MLflow
-  analysis/    run loading, report script, explorer notebook
+  analysis/    run loading, measurements, prediction checks, report script, explorer notebook
+  diagnostics/ loss of given fields, field scans, loss comparison, peak tracking, conservation
+  sweep.py     experiment runner (python -m bpinn.sweep)
 configs/       family, case, model, loss, optim
+experiments/   one folder per experiment: spec.yaml, PLAN.md, results/
 tests/
 ```
 

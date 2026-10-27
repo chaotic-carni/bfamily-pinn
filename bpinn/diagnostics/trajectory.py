@@ -1,5 +1,5 @@
 r"""Peak trajectory of a field or trained network: $\hat q(t)=\arg\max_x u(x,t)$ and
-$\hat h(t)=\max_x u(x,t)$ on a fine $x$ grid (experiment E02)."""
+$\hat h(t)=\max_x u(x,t)$ on a fine $x$ grid."""
 
 import numpy as np
 import torch
@@ -23,12 +23,16 @@ def peak_trajectory(model, batch, t_grid, x_min, x_max, n=20001):
     return np.array(q), np.array(h)
 
 
-def peaks_trajectory(model_or_field, batch, t_grid, x_min, x_max, n_peaks, n=40001):
+def peaks_trajectory(model_or_field, batch, t_grid, x_min, x_max, n_peaks, n=40001, min_height=0.0):
     r"""Positions and heights of the n_peaks highest strict local maxima of $u(\cdot, t)$ on a
     uniform grid of n points over [x_min, x_max], ordered left to right.
 
     Returns q_hat, h_hat of shape (len(t_grid), n_peaks); a row is NaN where fewer than
     n_peaks local maxima are found. model_or_field: a network (needs batch) or a callable field.
+
+    min_height > 0: local maxima with $u<$ min_height are ignored, and a time with fewer than
+    n_peaks remaining maxima keeps the ones found (left to right) with NaN after them.
+    min_height = 0 (default) applies no filter.
     """
     u_fn, dtype, device = as_field(model_or_field, batch)
     x = torch.linspace(x_min, x_max, n, dtype=dtype, device=device).reshape(-1, 1)
@@ -39,10 +43,14 @@ def peaks_trajectory(model_or_field, batch, t_grid, x_min, x_max, n_peaks, n=400
         for k, t in enumerate(times):
             u = u_fn(x, torch.full_like(x, float(t)))[:, 0]
             inner = torch.nonzero((u[1:-1] > u[:-2]) & (u[1:-1] > u[2:]))[:, 0] + 1
-            if len(inner) < n_peaks:
+            if min_height > 0:
+                inner = inner[u[inner] >= min_height]
+                if len(inner) == 0:
+                    continue
+            elif len(inner) < n_peaks:
                 continue
-            top = inner[torch.topk(u[inner], n_peaks).indices]
+            top = inner[torch.topk(u[inner], min(n_peaks, len(inner))).indices]
             top = torch.sort(top).values               # grid index order = position order
-            q[k] = x[top, 0].cpu().numpy()
-            h[k] = u[top].cpu().numpy()
+            q[k, :len(top)] = x[top, 0].cpu().numpy()
+            h[k, :len(top)] = u[top].cpu().numpy()
     return q, h

@@ -1,0 +1,194 @@
+# E01: CH single peakon, field PINN failure study. Plan and thresholds: PLAN.md.
+# Run: python -m bpinn.sweep experiments/E01_ch_peakon/spec.yaml --jobs 3
+name: E01
+title: E01 results
+common: [family=failure_study, model=field_mlp, optim=peakon, dtype=float64, device=cuda]
+
+steps:
+  # T1: loss of the travelling field u_{c,eps} against the speed c, no training
+  - type: scan
+    name: T1
+    out: t1_loss_vs_speed.csv
+    case: peakon1_field
+    field: peakon_field
+    grid:
+      eps: [0.0, 0.3, 0.1, 0.03, 0.01]
+      c: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0,
+          1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0]
+    quantities:
+      - {name: loss_terms, terms: [ch_pde, ch_ic, ch_bc]}
+      - dense_pde
+      - travelling_I
+      - {name: n_strip, width: 3}
+
+  # T2: fit the exact solution by data, soft and hard IC
+  - type: run
+    matrix: {k: [0, 1, 2]}
+    run_name: "E01-T2-soft s{k}"
+    overrides: ["seed={k}", case=peakon1_field_data, loss=field_data, eval_every=500]
+  - type: run
+    matrix: {k: [0, 1, 2]}
+    run_name: "E01-T2-hard s{k}"
+    overrides: ["seed={k}", case=peakon1_field_hard_data, loss=field_data, eval_every=500]
+
+  # T3a: standard soft-IC PINN loss of the near-true networks against the trained baselines
+  - type: compare
+    name: T3a
+    out: t3a_loss_comparison.csv
+    case: peakon1_field
+    loss: ch_field
+    groups:
+      - {label: T2-soft, family: failure_study,
+         run_names: ["E01-T2-soft s0", "E01-T2-soft s1", "E01-T2-soft s2"]}
+      - {label: baseline, family: holden_raynaud,
+         run_names: ["peakon1_field s0", "peakon1_field s1", "peakon1_field s2",
+                     "peakon1_field s3", "peakon1_field s4"]}
+
+  # T3: warm start from T2-soft, train on the PINN loss only
+  - type: run
+    matrix: {k: [0, 1, 2]}
+    run_name: "E01-T3-soft s{k}"
+    init_from: {run_name: "E01-T2-soft s{k}"}
+    overrides: ["seed={k}", case=peakon1_field, loss=ch_field, eval_every=100]
+
+  # meta.json values and training curves of the E01 runs
+  - type: measure
+    name: runs
+    out: runs.csv
+    long_out: curves.csv
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: T2-soft, family: failure_study,
+         run_names: ["E01-T2-soft s{k}"], columns: {seed: "{k}"}}
+      - {matrix: {k: [0, 1, 2]}, group: T2-hard, family: failure_study,
+         run_names: ["E01-T2-hard s{k}"], columns: {seed: "{k}"}}
+      - {matrix: {k: [0, 1, 2]}, group: T3-soft, family: failure_study,
+         run_names: ["E01-T3-soft s{k}"], columns: {seed: "{k}"}}
+    measures:
+      - name: meta
+        keys: {rel_l2_u: final.rel_l2_u,
+               start_rel_l2_u: init_eval.rel_l2_u, end_rel_l2_u: end_eval.rel_l2_u,
+               start_peak_pos_T: init_eval.peak_pos_T, end_peak_pos_T: end_eval.peak_pos_T}
+      - {name: training_curves, columns: [peak_pos_T, rel_l2_u], dropna: rel_l2_u}
+
+  - type: check
+    name: summary
+
+predictions:
+  - id: P1a
+    statement: "`ch_pde` at $\\varepsilon=0$, threshold: all $< 10^{-10}$ (collocation and dense grid)"
+    data: {csv: t1_loss_vs_speed.csv, query: "eps == 0", sort: c}
+    expect_rows: 21
+    show: [c, ch_pde, dense_pde]
+    formats: {c: .1f, ch_pde: .3e, dense_pde: .3e}
+    rule:
+      name: all_of
+      rules:
+        - {name: all_lt, column: ch_pde, threshold: 1.0e-10}
+        - {name: all_lt, column: dense_pde, threshold: 1.0e-10}
+
+  - id: P1b
+    statement: "$\\arg\\min_c I(c,\\varepsilon)$, threshold: within $\\pm 0.25$ of 1 for every $\\varepsilon>0$"
+    data: {csv: t1_loss_vs_speed.csv, query: "eps > 0"}
+    expect_rows: 84
+    show: []
+    formats: {c: .1f, I: .3e, eps: g}
+    rule: {name: argmin_within, value: I, key: c, per: eps, interval: [0.75, 1.25]}
+
+  - id: P1c
+    statement: "$K_I(\\varepsilon)=I(0,\\varepsilon)/\\min_c I(c,\\varepsilon)$, threshold: increases monotonically as $\\varepsilon$ goes 0.3 → 0.01"
+    data:
+      csv: t1_loss_vs_speed.csv
+      query: "eps > 0"
+      groupby: eps
+      agg: {I_0: [first, I, "c == 0"], I_min: [min, I]}
+      post: {K_I: "I_0 / I_min"}
+    expect_rows: 4
+    show: [eps, K_I]
+    formats: {eps: g, K_I: .3e}
+    rule: {name: monotone, column: K_I, key: eps, order: descending, direction: increasing}
+
+  - id: P1d
+    statement: "$K_{col}/K_I$, threshold: $|K_{col}/K_I-1|<0.5$ at $\\varepsilon=0.3$ and $>0.5$ at $\\varepsilon=0.01$"
+    data:
+      csv: t1_loss_vs_speed.csv
+      query: "eps > 0"
+      groupby: eps
+      agg: {I_0: [first, I, "c == 0"], I_min: [min, I],
+            col_0: [first, ch_pde, "c == 0"], col_min: [min, ch_pde]}
+      post: {K_I: "I_0 / I_min", K_col: "col_0 / col_min", ratio: "K_col / K_I", dev: "abs(ratio - 1)"}
+    expect_rows: 4
+    show: [eps, K_col, K_I, ratio, dev]
+    formats: {eps: g, K_col: .3e, K_I: .3e, ratio: .4f, dev: .4f}
+    rule:
+      name: all_of
+      rules:
+        - {name: all_lt, column: dev, threshold: 0.5, where: "eps == 0.3"}
+        - {name: all_gt, column: dev, threshold: 0.5, where: "eps == 0.01"}
+
+  - id: P2a
+    statement: "`E01-T2-hard`, threshold: all 3 seeds `rel_l2_u` $> 0.3$"
+    data: {csv: runs.csv, query: 'group == "T2-hard"'}
+    expect_rows: 3
+    show: [seed, rel_l2_u, end_peak_pos_T]
+    formats: {rel_l2_u: .4f, end_peak_pos_T: .4f}
+    rule: {name: all_gt, column: rel_l2_u, threshold: 0.3}
+
+  - id: P2b
+    statement: "`E01-T2-soft`, threshold: all 3 seeds `rel_l2_u` $< 0.05$ and $|$`peak_pos_T`$-5|<0.1$ (end of training)"
+    data: {csv: runs.csv, query: 'group == "T2-soft"', derive: {dpos: "abs(end_peak_pos_T - 5)"}}
+    expect_rows: 3
+    show: [seed, rel_l2_u, end_peak_pos_T, dpos]
+    formats: {rel_l2_u: .4f, end_peak_pos_T: .4f, dpos: .4f}
+    rule:
+      name: all_of
+      per_row: true
+      rules:
+        - {name: all_lt, column: rel_l2_u, threshold: 0.05}
+        - {name: all_lt, column: dpos, threshold: 0.1}
+
+  - id: P3a
+    statement: "mean total soft-IC PINN loss, threshold: T2-soft mean $\\geq$ baseline mean"
+    data: {csv: t3a_loss_comparison.csv}
+    expect_rows: 8
+    show: [group, run_name, total, ch_pde, ch_ic, ch_bc, rel_l2_u, h1_rel_max, peak_pos_T]
+    formats: {total: .3e, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e, rel_l2_u: .4f, h1_rel_max: .4f,
+              peak_pos_T: .4f}
+    rule: {name: mean_ratio_ge, column: total, a: 'group == "T2-soft"', b: 'group == "baseline"', k: 1}
+    report:
+      - label: "`ch_pde` of the exact kink $u^*$ (T1, $c=1$, $\\varepsilon=0$)"
+        data: {csv: t1_loss_vs_speed.csv, query: "eps == 0 and c == 1"}
+        column: ch_pde
+        format: .3e
+
+  - id: P3b
+    statement: "`E01-T3-soft` start (warm-start network, before step 0) versus end, threshold: all 3 seeds $|$end `peak_pos_T`$-5|>0.5$ or end `rel_l2_u` $>2\\times$ start"
+    data:
+      csv: runs.csv
+      query: 'group == "T3-soft"'
+      derive: {dpos: "abs(end_peak_pos_T - 5)", ratio: "end_rel_l2_u / start_rel_l2_u"}
+    expect_rows: 3
+    show: [seed, start_peak_pos_T, end_peak_pos_T, start_rel_l2_u, end_rel_l2_u, dpos, ratio]
+    formats: {start_peak_pos_T: .4f, end_peak_pos_T: .4f, start_rel_l2_u: .4f, end_rel_l2_u: .4f,
+              dpos: .4f, ratio: .4f}
+    rule:
+      name: any_of
+      per_row: true
+      rules:
+        - {name: all_gt, column: dpos, threshold: 0.5}
+        - {name: all_gt, column: ratio, threshold: 2}
+
+plots:
+  - out: t1_loss_vs_speed.png
+    data: {csv: t1_loss_vs_speed.csv}
+    x: c
+    y: [ch_pde, dense_pde]
+    panels: eps
+    logy: true
+  - out: t3_curves.png
+    data: {csv: curves.csv, query: 'run_name.str.startswith("E01-T3")'}
+    x: step
+    y: [peak_pos_T, rel_l2_u]
+    y_panels: true
+    group: run_name
+    logy: [rel_l2_u]
+    hline: {peak_pos_T: 5}

@@ -1,1 +1,2 @@
-"""Diagnostics of the field-PINN loss on given fields (no training): experiment E01."""
+"""Diagnostics of fields and trained networks without training: loss terms, field scans,
+loss comparisons, peak trajectories, conserved quantities."""
