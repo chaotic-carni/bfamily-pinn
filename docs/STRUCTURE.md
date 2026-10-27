@@ -1,5 +1,67 @@
 # How this code is organised
 
+## Current layout
+
+Everything tracked by git, except `runs/`, `mlruns/`, `mlflow.db`, caches and `*.egg-info`.
+
+```
+bfamily-pinn/
+├── README.md                     setup and how to run
+├── pyproject.toml                package metadata (pip install -e .)
+├── requirements.txt              dependencies, cross-platform
+├── requirements-lock-linux-cuda.txt  exact versions of the Linux / CUDA environment
+├── .gitignore                    what git does not track (runs, MLflow, weights, experiment logs)
+├── bpinn/                        the package
+│   ├── run.py                    the only entry point: config -> run folder (section 3)
+│   ├── registry.py               the Registry class used by every registry
+│   ├── autodiff.py               derivative(y, x) by autograd
+│   ├── archive.py                move a bad run to _archive/ with a reason (and undo)
+│   ├── analysis/
+│   │   ├── runs.py               load run folders, metas, metrics, arrays
+│   │   ├── peakon_report.py      summary tables and figures of a family -> reports/<family>/
+│   │   ├── e01.py                E01 summary: measured values and PASS/FAIL -> experiments/E01_ch_peakon/results/
+│   │   └── explorer.ipynb        interactive look at finished runs
+│   ├── data/
+│   │   ├── registry.py           CASES, EVALUATORS, TRACKERS
+│   │   ├── toy.py                toy ODE case
+│   │   ├── peakons.py            ODE-PINN peakon case and evaluator
+│   │   └── peakon_field.py       field-PINN peakon case (optional n_data points), evaluator, tracker
+│   ├── diagnostics/              the field-PINN loss on given fields, no training (E01)
+│   │   ├── fields.py             analytic fields: smoothed travelling peakon, Gaussian control
+│   │   ├── loss_eval.py          loss terms of a field, dense-grid residual, travelling-wave integral, peak position
+│   │   ├── t1_loss_vs_speed.py   E01 T1: loss against peak speed
+│   │   └── t3a_loss_comparison.py  E01 T3a: PINN loss of near-true vs trained networks
+│   ├── losses/
+│   │   ├── registry.py           LOSSES
+│   │   ├── toy.py                toy ODE terms
+│   │   ├── peakon.py             ODE-PINN terms
+│   │   └── ch_field.py           field-PINN terms (ch_pde, ch_ic, ch_bc, field_data) and the CH residual
+│   ├── models/                   registry, build_model, MLP, ODE-PINN
+│   ├── optim/                    OPTIMIZERS registry and builders (adam, lbfgs)
+│   ├── physics/                  peakon ODEs, periodic version, projection, exact solutions, H^1 norms
+│   ├── reference/                RK reference solver, Holden-Raynaud tables
+│   ├── tracking/                 meta.json (git, environment), run-folder writers and checkpoint loading, MLflow
+│   └── training/trainer.py       compute_loss and the staged training loop
+├── configs/
+│   ├── config.yaml               defaults and top-level settings (seed, dtype, init_from, eval_every, ...)
+│   ├── family/                   holden_raynaud, sandbox, failure_study
+│   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (E01 T2), toy_sin
+│   ├── model/                    mlp, field_mlp, ode_pinn
+│   ├── loss/                     toy, peakon_ode, peakon_ode_H, ch_field, ch_field_hard, field_data
+│   └── optim/                    adam, lbfgs, adam_lbfgs, peakon
+├── experiments/
+│   └── E01_ch_peakon/            failure study of the field PINN on the CH peakon
+│       ├── PLAN.md               the brief's context, tests and pre-stated predictions
+│       ├── run_all.sh            detached, resumable runner of all E01 steps
+│       ├── logs/                 runner and per-step logs (not tracked)
+│       └── results/              CSVs, figures, STATUS.md, RESULTS.md (tracked)
+├── reports/holden_raynaud/       summary tables and figures of the holden_raynaud family
+├── tests/                        pytest suite (section 10)
+└── docs/STRUCTURE.md             this document
+```
+
+---
+
 This project is not a set of Jupyter notebooks. It is a small Python package (`bpinn`) plus a folder of configuration files. Every experiment is launched from the command line, and every run saves a complete record of itself. Notebooks only read finished runs.
 
 This document explains why it is built this way, what happens when you launch a run, and how to add something new.
@@ -35,7 +97,7 @@ A run is defined by five choices plus a few settings:
 | `loss` | Which loss terms, with which weights? | `peakon_ode`, `ch_field` | `configs/loss/` |
 | `optim` | Which optimizers, in which order, for how long? | `peakon` (Adam then L-BFGS) | `configs/optim/` |
 
-Settings in `configs/config.yaml`: `seed`, `note`, `run_name`, `device`, `dtype`, `log_every`, `tracking`.
+Settings in `configs/config.yaml`: `seed`, `note`, `run_name`, `device`, `dtype`, `log_every`, `init_from`, `eval_every`, `tracking`.
 
 Each choice is a small YAML file. A run picks one file from each folder:
 
@@ -88,7 +150,8 @@ The config only contains names (`model: ode_pinn`, `loss term: peakon_ode`). A *
 | `MODELS` | `bpinn/models/registry.py` | `mlp`, `ode_pinn` |
 | `CASES` | `bpinn/data/registry.py` | `toy_sin`, `peakon`, `peakon_field` |
 | `EVALUATORS` | `bpinn/data/registry.py` | `toy_sin`, `peakon`, `peakon_field` |
-| `LOSSES` | `bpinn/losses/registry.py` | `toy_ode`, `toy_ic`, `peakon_ode`, `peakon_momentum`, `peakon_hamiltonian`, `ch_pde`, `ch_ic`, `ch_bc` |
+| `TRACKERS` | `bpinn/data/registry.py` | `peakon_field` |
+| `LOSSES` | `bpinn/losses/registry.py` | `toy_ode`, `toy_ic`, `peakon_ode`, `peakon_momentum`, `peakon_hamiltonian`, `ch_pde`, `ch_ic`, `ch_bc`, `field_data` |
 | `OPTIMIZERS` | `bpinn/optim/registry.py` | `adam`, `lbfgs` |
 
 A component registers itself with a decorator:
@@ -136,6 +199,12 @@ and logs each $\mathcal{L}_k$ separately, so you can see which term is hard to r
 - `train` runs the optimizer **stages** in order, for example 5000 Adam steps followed by 200 L-BFGS steps. Every optimizer is stepped through a closure (a function that recomputes the loss), which is what L-BFGS requires; Adam accepts it too, so one loop serves both. Every `log_every` steps it records the step, stage, elapsed time, total loss and each loss term.
 
 Training never needs to know which model, case or loss it is running.
+
+**Warm start (`init_from`).** Default `null`. Set to a run folder, `run.py` loads that run's `checkpoint.pt` into the freshly built model before training. The model config of that run must equal the current one, otherwise the run fails before training. The path is recorded in `meta.json` as `init_from`.
+
+**Tracking during training (`eval_every`).** Default `0` (off, training exactly as before). If $> 0$, `run.py` builds a callback from the `TRACKERS` registry (by `case.name`) and passes it to `train()`; every `eval_every` steps its values are added as extra columns of that step's row in `metrics.csv`. The trainer only calls the callback and knows nothing about peakons. For `peakon_field` the columns are `rel_l2_u` (the evaluator's definition) and `peak_pos_T` (the $x$ of $\max_x u(x,T)$). The callback is also evaluated before the first step and after the last, stored in `meta.json` as `init_eval` and `end_eval`.
+
+**Supervised data points (`n_data`).** Case key of `peakon_field`, default `0` (batch unchanged). If $> 0$, the batch gets `x_d`, `t_d`, `u_d`: `n_data` points uniform in the space-time box (own generator, seed 54321) with $u$ from the RK reference wave. The loss term `field_data` is the mean squared error against them.
 
 ---
 
@@ -187,6 +256,8 @@ Physics is kept apart from the learning code, and checked on its own before any 
 
 The ODE right-hand side is written once, in PyTorch, and used both by the reference solver and by the ODE-PINN loss. A bug therefore cannot hide in one copy and not the other.
 
+**Diagnostics (`bpinn/diagnostics/`).** Evaluate the field-PINN loss on any field $u(x,t)$ given as a callable, without training: analytic test fields (`fields.py`), the loss terms of a field, the residual on a dense grid, the travelling-wave integral $I(c,\varepsilon)=\int r(d)^2\,dd$ and the peak position (`loss_eval.py`). The loss terms are the same functions the registered losses call (`ch_field.py`: `ch_pde_of_field` etc.), so each formula exists once. `t1_loss_vs_speed.py` and `t3a_loss_comparison.py` are the E01 scripts.
+
 **Rule:** anything that gradients flow through is written in PyTorch; numpy, scipy and pandas are used only outside training (reference solutions, analysis).
 
 ---
@@ -224,6 +295,9 @@ Run the tests after any change, before committing.
 **A new group of experiments**
 Add `configs/family/<name>.yaml` containing `name: <name>`. Its runs will go to `runs/<name>/`.
 
+**A new experiment from a brief (`experiments/`)**
+Each brief gets `experiments/<id>_<topic>/` with `PLAN.md` (the predictions, committed before any run), `run_all.sh` (a detached, resumable runner), `logs/` (not tracked) and `results/` (tracked, written by a summary module in `bpinn/analysis/`). Files under `experiments/*/results/` do not count towards `git_dirty`, so a runner can write results while its runs still record clean code; any other change, including to `run_all.sh`, does.
+
 ---
 
 ## 12. Conventions
@@ -233,3 +307,14 @@ Add `configs/family/<name>.yaml` containing `name: <name>`. Its runs will go to 
 - Never delete a run that might be reported; archive it with a reason.
 - Commit before running experiments you will report, so `meta.json` points at real code.
 - `runs/`, `mlruns/`, `mlflow.db` and `*.pt` are not tracked by git. Share runs as a zip on a GitHub release, and summaries through `reports/`.
+
+---
+
+## Changelog
+
+**2026-10-27: E01: diagnostics package, data term, warm start, eval tracking, tests and plan**
+- `bpinn/diagnostics/`: the field-PINN loss on analytic fields (smoothed travelling peakon $u_{c,\varepsilon}$, Gaussian control), dense-grid residual, travelling-wave integral $I(c,\varepsilon)$, peak position; T1 and T3a scripts. `ch_field.py` now builds every term from field-level functions (`ch_residual_of_field`, `ch_pde_of_field`, ...), so networks and analytic fields share the formulas; behaviour unchanged.
+- Case key `n_data` and loss term `field_data` (supervised fit to the exact wave), configs `peakon1_field_data`, `peakon1_field_hard_data`, `field_data`, family `failure_study`.
+- Config keys `init_from` (warm start from a run's checkpoint, model config must match) and `eval_every` (tracker callback adds `rel_l2_u`, `peak_pos_T` to `metrics.csv`; `TRACKERS` registry). Defaults reproduce the previous behaviour exactly (golden-value tests).
+- `git_dirty` ignores `experiments/*/results/` only, so the E01 runner can write results while its runs record clean code.
+- `experiments/E01_ch_peakon/` (plan, runner), `bpinn/analysis/e01.py` (mechanical PASS/FAIL), `tests/test_diagnostics.py` (the T0 checks); this "Current layout" section and changelog.

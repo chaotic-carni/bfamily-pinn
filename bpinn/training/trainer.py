@@ -27,8 +27,11 @@ def compute_loss(model, batch, terms, cfg):
     return total, parts
 
 
-def train(model, batch, terms, stages, cfg, log_every, history=None):
-    """Trains the model according to the given stages and returns a global history"""
+def train(model, batch, terms, stages, cfg, log_every, history=None, callback=None, eval_every=0):
+    """Trains the model according to the given stages and returns a global history.
+
+    Optional callback(model) -> dict: if eval_every > 0, called every eval_every global steps
+    and its values are added as extra columns to that step's history row."""
     if history is None:
         history = []
     global_step = 0
@@ -46,7 +49,9 @@ def train(model, batch, terms, stages, cfg, log_every, history=None):
             return total
         for _ in range(stage["iters"]):
             optim.step(closure)
-            if global_step % log_every == 0:
+            log_now = global_step % log_every == 0
+            eval_now = callback is not None and eval_every > 0 and global_step % eval_every == 0
+            if log_now or eval_now:
                 row = {
                     "step": global_step,
                     "stage": stage_name,
@@ -54,6 +59,8 @@ def train(model, batch, terms, stages, cfg, log_every, history=None):
                     "total": last["total"],
                     **last["parts"],
                 }
+                if eval_now:
+                    row.update(callback(model))
                 history.append(row)
                 print(row)
             global_step += 1

@@ -33,3 +33,7 @@ mlartifacts/
 # large binary files; git handles them badly
 *.pt
 *.pth
+
+# --- Experiment logs ---
+# runner and per-run stdout/stderr of experiments/<id>/run_all.sh
+experiments/*/logs/

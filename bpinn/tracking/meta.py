@@ -13,15 +13,19 @@ def now_iso():
     return datetime.now().isoformat(timespec="seconds")
 
 
+# experiment outputs written while runs are going; they do not count as uncommitted code
+DIRTY_EXCLUDE = ":(top,exclude,glob)experiments/*/results/**"
+
+
 def git_info():
-    """returns a dict with git_commit and git_dirty"""
+    """returns a dict with git_commit and git_dirty (any change outside experiments/*/results/)"""
     result = subprocess.run(
         ["git", "rev-parse", "HEAD"], capture_output=True, text=True
     )
     if result.returncode != 0:
         return {"git_commit": None, "git_dirty": None}
     status = subprocess.run(
-        ["git", "status", "--porcelain"], capture_output=True, text=True
+        ["git", "status", "--porcelain", "--", ":/", DIRTY_EXCLUDE], capture_output=True, text=True
     )
     return {
         "git_commit": result.stdout.strip(),

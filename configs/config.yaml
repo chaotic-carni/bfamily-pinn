@@ -21,4 +21,6 @@ run_name: null
 device: auto
 dtype: float32
 log_every: 500
+init_from: null   # run folder whose checkpoint.pt is loaded before training (model config must match)
+eval_every: 0     # > 0: every eval_every steps add the case tracker's metrics to the history rows
 

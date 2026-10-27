@@ -1,0 +1,4 @@
+# Supervised fit to the exact reference wave only (no PDE): needs a case with n_data > 0 (E01 T2).
+terms:
+  - name: field_data
+    weight: 1.0

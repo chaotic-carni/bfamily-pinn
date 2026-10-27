@@ -9,12 +9,13 @@ methods land in the same family and can be compared case by case. Extra keys:
     n_bc: 100       # boundary points per side
     n_h1: 4000      # x-points for the H^1 quadrature in the evaluator
     hard_ic: false  # true: u = u0(x) + (t/T) N(x, t), initial condition built in (same as ODE-PINN)
+    n_data: 0       # > 0: add x_d, t_d, u_d, supervised points from the exact reference (term field_data)
 """
 
 import numpy as np
 import torch
 
-from bpinn.data.registry import CASES, EVALUATORS
+from bpinn.data.registry import CASES, EVALUATORS, TRACKERS
 from bpinn.losses.ch_field import field_u
 from bpinn.physics.peakons import u_from_peakons
 from bpinn.reference.rk_solver import solve_peakons
@@ -52,7 +53,7 @@ def peakon_field_case(case_cfg, device):
     u_ic = u_from_peakons(x_ic[:, 0].double(), torch.from_numpy(q0), torch.from_numpy(p0))
     t_bc = torch.linspace(0.0, case_cfg.t_max, case_cfg.n_bc, dtype=dtype)
     x_bc = torch.cat([torch.full_like(t_bc, x_min), torch.full_like(t_bc, x_max)])
-    return {
+    batch = {
         "x_f": x_f.to(device).requires_grad_(True),
         "t_f": t_f.to(device).requires_grad_(True),
         "x_ic": x_ic.to(device),
@@ -66,6 +67,32 @@ def peakon_field_case(case_cfg, device):
         "q0": torch.as_tensor(q0, dtype=dtype, device=device),
         "p0": torch.as_tensor(p0, dtype=dtype, device=device),
     }
+    if case_cfg.get("n_data", 0) > 0:
+        batch.update(_data_points(case_cfg, x_min, x_max, q0, p0, dtype, device))
+    return batch
+
+
+def _data_points(case_cfg, x_min, x_max, q0, p0, dtype, device):
+    """n_data points uniform in the space-time box with u_d from the RK reference wave.
+    Own generator (seed 54321), so the collocation points and the model seed are untouched."""
+    gen = torch.Generator().manual_seed(54321)
+    n = case_cfg.n_data
+    x_d = x_min + (x_max - x_min) * torch.rand(n, generator=gen, dtype=torch.float64)
+    t_d = case_cfg.t_max * torch.rand(n, generator=gen, dtype=torch.float64)
+    times, inverse = np.unique(t_d.numpy(), return_inverse=True)
+    if times[0] > 0.0:  # the solver starts at t_eval[0], which must be t = 0
+        times, inverse = np.concatenate([[0.0], times]), inverse + 1
+    ref = solve_peakons(q0, p0, times, b=float(case_cfg.b))
+    if not ref.success:
+        raise RuntimeError(f"reference solver failed: {ref.message}")
+    q = torch.from_numpy(ref.q[inverse])                   # (n, n_peakons)
+    p = torch.from_numpy(ref.p[inverse])
+    u_d = u_from_peakons(x_d[:, None], q, p)[:, 0]          # one snapshot per point
+
+    def col(a):
+        return a.to(dtype=dtype, device=device).reshape(-1, 1)
+
+    return {"x_d": col(x_d), "t_d": col(t_d), "u_d": col(u_d)}
 
 
 def _ref_u_and_ux(x, q, p):
@@ -73,6 +100,11 @@ def _ref_u_and_ux(x, q, p):
     d = x[None, :, None] - q[:, None, :]                  # (T, m, n)
     e = torch.exp(-d.abs()) * p[:, None, :]
     return e.sum(-1), (-torch.sign(d) * e).sum(-1)
+
+
+def _x_plot(case_cfg, ref):
+    """Plotting / L2 grid: same construction as the ODE-PINN evaluator."""
+    return np.linspace(float(ref.q.min()) - 4.0, float(ref.q.max()) + 4.0, case_cfg.n_x)
 
 
 @EVALUATORS.register("peakon_field")
@@ -100,8 +132,7 @@ def peakon_field_eval(model, case_cfg, device):
         u_x = torch.autograd.grad(u.sum(), x)[0]
         return u.detach().double().cpu().reshape(T, m), u_x.detach().double().cpu().reshape(T, m)
 
-    # plotting / L2 grid: same construction as the ODE-PINN evaluator
-    x_plot = np.linspace(float(ref.q.min()) - 4.0, float(ref.q.max()) + 4.0, case_cfg.n_x)
+    x_plot = _x_plot(case_cfg, ref)
     u, _ = net(x_plot)
     u_ref = u_from_peakons(torch.from_numpy(x_plot), q_ref, p_ref)
 
@@ -123,3 +154,35 @@ def peakon_field_eval(model, case_cfg, device):
     arrays = {"t": t_eval, "x": x_plot, "u": u.numpy(), "u_ref": u_ref.numpy(),
               "h1_rel": h1_rel.numpy(), "q_ref": ref.q, "p_ref": ref.p}
     return arrays, metrics
+
+
+@TRACKERS.register("peakon_field")
+def peakon_field_tracker(case_cfg, device):
+    r"""Build a callback model -> {rel_l2_u, peak_pos_T} for tracking during training.
+
+    rel_l2_u has the evaluator's definition (same (t, x) grid, same reference); peak_pos_T is
+    the $x$ of $\max_x u(x, T)$ on a fine grid over the training domain. The reference and
+    the grids are built once here, so each call only evaluates the network.
+    """
+    from bpinn.diagnostics.loss_eval import peak_position
+
+    dtype = torch.get_default_dtype()
+    t_eval = np.linspace(0.0, case_cfg.t_max, case_cfg.n_eval)
+    _, _, ref = _reference(case_cfg, t_eval)
+    x_lo, x_hi = _domain(case_cfg, ref)
+    batch = peakon_field_case(case_cfg, device)
+    x_plot = _x_plot(case_cfg, ref)
+    u_ref = u_from_peakons(torch.from_numpy(x_plot), torch.from_numpy(ref.q), torch.from_numpy(ref.p))
+    T, m = len(t_eval), len(x_plot)
+    x = torch.as_tensor(np.tile(x_plot, T), dtype=dtype, device=device).reshape(-1, 1)
+    t = torch.as_tensor(np.repeat(t_eval, m), dtype=dtype, device=device).reshape(-1, 1)
+
+    def callback(model):
+        with torch.no_grad():
+            u = field_u(model, x, t, batch).double().cpu().reshape(T, m)
+        return {
+            "rel_l2_u": (torch.linalg.norm(u - u_ref) / torch.linalg.norm(u_ref)).item(),
+            "peak_pos_T": peak_position(model, float(case_cfg.t_max), x_lo, x_hi, batch=batch),
+        }
+
+    return callback

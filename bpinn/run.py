@@ -5,11 +5,12 @@ import torch
 from hydra.core.hydra_config import HydraConfig
 from omegaconf import OmegaConf
 
-from bpinn.data import CASES, EVALUATORS
+from bpinn.data import CASES, EVALUATORS, TRACKERS
 from bpinn.models import build_model
 from bpinn.tracking import tracker
 from bpinn.tracking.meta import environment_info, git_info, now_iso, save_meta
-from bpinn.tracking.run_dir import save_checkpoint, save_config, save_metrics, save_arrays
+from bpinn.tracking.run_dir import (load_checkpoint, save_checkpoint, save_config, save_metrics,
+                                    save_arrays)
 from bpinn.training.trainer import train, compute_loss
 
 
@@ -56,6 +57,12 @@ def main(cfg):
         **git_info(),
         **environment_info(device),
     }
+    init_from = cfg.get("init_from")
+    eval_every = cfg.get("eval_every", 0) or 0
+    if init_from:
+        meta["init_from"] = str(init_from)
+    if eval_every > 0:
+        meta["eval_every"] = eval_every
     save_meta(meta, run_dir)
 
     use_mlflow = cfg.tracking.mlflow
@@ -66,14 +73,23 @@ def main(cfg):
     history = []
     try:
         model = build_model(cfg.model).to(device)
+        if init_from:
+            load_checkpoint(model, init_from, cfg.model, device)
         batch = CASES.get(cfg.case.name)(cfg.case, device)
         terms = OmegaConf.to_container(cfg.loss.terms)
         stages = OmegaConf.to_container(cfg.optim.stages)
 
-        train(model, batch, terms, stages, cfg, cfg.log_every, history=history)
+        callback = None
+        if eval_every > 0:
+            callback = TRACKERS.get(cfg.case.name)(cfg.case, device)
+            meta["init_eval"] = callback(model)   # before the first optimizer step
+        train(model, batch, terms, stages, cfg, cfg.log_every, history=history,
+              callback=callback, eval_every=eval_every)
         save_checkpoint(model, run_dir)
 
         arrays, final = final_evaluation(model ,batch, terms, cfg, device)
+        if callback is not None:
+            meta["end_eval"] = callback(model)    # after the last optimizer step
         save_arrays(arrays, run_dir)
         meta["final"] = final
         meta["status"] = "finished"
