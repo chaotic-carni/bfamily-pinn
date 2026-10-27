@@ -21,16 +21,18 @@ bfamily-pinn/
 │   │   ├── peakon_report.py      summary tables and figures of a family -> reports/<family>/
 │   │   ├── e01.py                E01 summary: measured values and PASS/FAIL -> experiments/E01_ch_peakon/results/
 │   │   ├── e02.py                E02 summary: post-hoc peak trajectories, PASS/FAIL -> experiments/E02_ch_peakon_ic/results/
+│   │   ├── e03.py                E03 summary: two-peak tracking, conservation, PASS/FAIL -> experiments/E03_ch_peakon2/results/
 │   │   └── explorer.ipynb        interactive look at finished runs
 │   ├── data/
 │   │   ├── registry.py           CASES, EVALUATORS, TRACKERS
 │   │   ├── toy.py                toy ODE case
 │   │   ├── peakons.py            ODE-PINN peakon case and evaluator
 │   │   └── peakon_field.py       field-PINN peakon case (optional n_data points), evaluator, tracker
-│   ├── diagnostics/              the field-PINN loss and peak measurements on given fields or saved networks (E01, E02)
-│   │   ├── fields.py             analytic fields: smoothed travelling peakon, Gaussian control
+│   ├── diagnostics/              the field-PINN loss, peak and conservation measurements on given fields or saved networks (E01-E03)
+│   │   ├── fields.py             analytic fields: smoothed travelling peakon, Gaussian control, peakon sum from snapshots
+│   │   ├── conservation.py       mass and energy integrals M(t), E(t)
 │   │   ├── loss_eval.py          loss terms of a field, dense-grid residual, travelling-wave integral, peak position
-│   │   ├── trajectory.py         peak position and height over time of a network or field
+│   │   ├── trajectory.py         peak position and height over time (highest peak, or the n highest local maxima)
 │   │   ├── t1_loss_vs_speed.py   E01 T1: loss against peak speed
 │   │   └── t3a_loss_comparison.py  loss of saved networks on a chosen case / loss config (E01 T3a, E02 T4a)
 │   ├── losses/
@@ -47,7 +49,7 @@ bfamily-pinn/
 ├── configs/
 │   ├── config.yaml               defaults and top-level settings (seed, dtype, init_from, eval_every, ...)
 │   ├── family/                   holden_raynaud, sandbox, failure_study
-│   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (E01 T2), toy_sin
+│   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (E01 T2, E03 T6), toy_sin
 │   ├── model/                    mlp, field_mlp, ode_pinn
 │   ├── loss/                     toy, peakon_ode, peakon_ode_H, ch_field, ch_field_hard, field_data
 │   └── optim/                    adam, lbfgs, adam_lbfgs, peakon
@@ -57,7 +59,8 @@ bfamily-pinn/
 │   │   ├── run_all.sh            detached, resumable runner of all E01 steps
 │   │   ├── logs/                 runner and per-step logs (not tracked)
 │   │   └── results/              CSVs, figures, STATUS.md, RESULTS.md (tracked)
-│   └── E02_ch_peakon_ic/         hard-IC collapse and the IC-weight trade-off (same layout as E01)
+│   ├── E02_ch_peakon_ic/         hard-IC collapse and the IC-weight trade-off (same layout as E01)
+│   └── E03_ch_peakon2/           the same questions on two interacting peaks (same layout as E01)
 ├── reports/holden_raynaud/       summary tables and figures of the holden_raynaud family
 ├── tests/                        pytest suite (section 10)
 └── docs/STRUCTURE.md             this document
@@ -261,7 +264,7 @@ Physics is kept apart from the learning code, and checked on its own before any 
 
 The ODE right-hand side is written once, in PyTorch, and used both by the reference solver and by the ODE-PINN loss. A bug therefore cannot hide in one copy and not the other.
 
-**Diagnostics (`bpinn/diagnostics/`).** Evaluate the field-PINN loss on any field $u(x,t)$ given as a callable, without training: analytic test fields (`fields.py`), the loss terms of a field, the residual on a dense grid, the travelling-wave integral $I(c,\varepsilon)=\int r(d)^2\,dd$ and the peak position (`loss_eval.py`). The loss terms are the same functions the registered losses call (`ch_field.py`: `ch_pde_of_field` etc.), so each formula exists once. `trajectory.py` gives $\hat q(t)=\arg\max_x u$ and $\hat h(t)=\max_x u$ at a list of times, on the same grid as `peak_position`. `t1_loss_vs_speed.py` is the E01 T1 script. `t3a_loss_comparison.py` evaluates saved networks under a chosen case and loss config (`--case`, `--loss`, repeatable `--group LABEL FAMILY RUN_NAME...`, `--u-at-T`, `--out`); with no options it reproduces E01 T3a. It raises if a network's `hard_ic` differs from the case's.
+**Diagnostics (`bpinn/diagnostics/`).** Evaluate the field-PINN loss on any field $u(x,t)$ given as a callable, without training: analytic test fields (`fields.py`), the loss terms of a field, the residual on a dense grid, the travelling-wave integral $I(c,\varepsilon)=\int r(d)^2\,dd$ and the peak position (`loss_eval.py`). The loss terms are the same functions the registered losses call (`ch_field.py`: `ch_pde_of_field` etc.), so each formula exists once. `trajectory.py` gives $\hat q(t)=\arg\max_x u$ and $\hat h(t)=\max_x u$ at a list of times, on the same grid as `peak_position`; `peaks_trajectory` does the same for several peaks: the `n_peaks` highest strict local maxima on the grid, ordered left to right, NaN where fewer are found. `conservation.py` gives the Camassa–Holm invariants $M(t)=\int u\,dx$ and $E(t)=\int(u^2+u_x^2)\,dx$ by the trapezoid rule, $u_x$ by autograd (exact values $2\sum_i p_i$ and `h1_norm_sq`). `fields.peakon_sum_field` turns reference snapshots $q(t), p(t)$ into a field for testing these. `t1_loss_vs_speed.py` is the E01 T1 script. `t3a_loss_comparison.py` evaluates saved networks under a chosen case and loss config (`--case`, `--loss`, repeatable `--group LABEL FAMILY RUN_NAME...`, `--u-at-T`, `--out`); with no options it reproduces E01 T3a. It raises if a network's `hard_ic` differs from the case's.
 
 **Rule:** anything that gradients flow through is written in PyTorch; numpy, scipy and pandas are used only outside training (reference solutions, analysis).
 
@@ -316,6 +319,11 @@ Each brief gets `experiments/<id>_<topic>/` with `PLAN.md` (the predictions, com
 ---
 
 ## Changelog
+
+**2026-10-27: E03: peakon2 configs, multi-peak tracking, conservation integrals, plan**
+- Case configs `peakon2_field_data`, `peakon2_field_hard_data` (`n_data: 20000`, `id: peakon2`).
+- `peaks_trajectory` (n highest local maxima per time) in `trajectory.py`; `conservation.py` with $M(t)$, $E(t)$; `fields.peakon_sum_field` for exact multi-peakon test fields.
+- `experiments/E03_ch_peakon2/` (plan, runner), `bpinn/analysis/e03.py`, `tests/test_e03.py`. No existing function changed; E01 and E02 outputs regenerate byte for byte.
 
 **2026-10-27: E02: tracker heights, peak trajectory, generalised loss comparison, IC weight, plan**
 - `peakon_field` tracker also returns `peak_height_0`, `peak_height_T`; existing keys and values unchanged.

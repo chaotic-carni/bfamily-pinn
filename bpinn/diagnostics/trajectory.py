@@ -21,3 +21,28 @@ def peak_trajectory(model, batch, t_grid, x_min, x_max, n=20001):
             q.append(x[i, 0].item())
             h.append(u[i].item())
     return np.array(q), np.array(h)
+
+
+def peaks_trajectory(model_or_field, batch, t_grid, x_min, x_max, n_peaks, n=40001):
+    r"""Positions and heights of the n_peaks highest strict local maxima of $u(\cdot, t)$ on a
+    uniform grid of n points over [x_min, x_max], ordered left to right.
+
+    Returns q_hat, h_hat of shape (len(t_grid), n_peaks); a row is NaN where fewer than
+    n_peaks local maxima are found. model_or_field: a network (needs batch) or a callable field.
+    """
+    u_fn, dtype, device = as_field(model_or_field, batch)
+    x = torch.linspace(x_min, x_max, n, dtype=dtype, device=device).reshape(-1, 1)
+    times = np.asarray(t_grid, dtype=float)
+    q = np.full((len(times), n_peaks), np.nan)
+    h = np.full((len(times), n_peaks), np.nan)
+    with torch.no_grad():
+        for k, t in enumerate(times):
+            u = u_fn(x, torch.full_like(x, float(t)))[:, 0]
+            inner = torch.nonzero((u[1:-1] > u[:-2]) & (u[1:-1] > u[2:]))[:, 0] + 1
+            if len(inner) < n_peaks:
+                continue
+            top = inner[torch.topk(u[inner], n_peaks).indices]
+            top = torch.sort(top).values               # grid index order = position order
+            q[k] = x[top, 0].cpu().numpy()
+            h[k] = u[top].cpu().numpy()
+    return q, h
