@@ -158,13 +158,16 @@ def peakon_field_eval(model, case_cfg, device):
 
 @TRACKERS.register("peakon_field")
 def peakon_field_tracker(case_cfg, device):
-    r"""Build a callback model -> {rel_l2_u, peak_pos_T} for tracking during training.
+    r"""Build a callback model -> {rel_l2_u, peak_pos_T, peak_height_0, peak_height_T} for
+    tracking during training.
 
     rel_l2_u has the evaluator's definition (same (t, x) grid, same reference); peak_pos_T is
-    the $x$ of $\max_x u(x, T)$ on a fine grid over the training domain. The reference and
-    the grids are built once here, so each call only evaluates the network.
+    the $x$ of $\max_x u(x, T)$ on a fine grid over the training domain, and peak_height_0,
+    peak_height_T are $\max_x u(x, 0)$ and $\max_x u(x, T)$ on the same grid. The reference
+    and the grids are built once here, so each call only evaluates the network.
     """
     from bpinn.diagnostics.loss_eval import peak_position
+    from bpinn.diagnostics.trajectory import peak_trajectory
 
     dtype = torch.get_default_dtype()
     t_eval = np.linspace(0.0, case_cfg.t_max, case_cfg.n_eval)
@@ -180,9 +183,12 @@ def peakon_field_tracker(case_cfg, device):
     def callback(model):
         with torch.no_grad():
             u = field_u(model, x, t, batch).double().cpu().reshape(T, m)
-        return {
+        out = {
             "rel_l2_u": (torch.linalg.norm(u - u_ref) / torch.linalg.norm(u_ref)).item(),
             "peak_pos_T": peak_position(model, float(case_cfg.t_max), x_lo, x_hi, batch=batch),
         }
+        _, heights = peak_trajectory(model, batch, [0.0, float(case_cfg.t_max)], x_lo, x_hi)
+        out["peak_height_0"], out["peak_height_T"] = float(heights[0]), float(heights[1])
+        return out
 
     return callback

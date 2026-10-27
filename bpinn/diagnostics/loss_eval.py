@@ -59,19 +59,22 @@ def travelling_residual_integral(c, eps, t0=2.5, d_max=10.0):
     return float(np.trapezoid(r**2, d))
 
 
+def as_field(u_fn_or_model, batch=None):
+    """(u_fn, dtype, device) for a network (needs the case batch, for its input scaling and IC
+    wrapping) or for a callable field (default dtype, CPU)."""
+    if isinstance(u_fn_or_model, torch.nn.Module):
+        if batch is None:
+            raise ValueError("a model needs the case batch")
+        model = u_fn_or_model
+        param = next(model.parameters())
+        return (lambda x, tt: field_u(model, x, tt, batch)), param.dtype, param.device
+    return u_fn_or_model, torch.get_default_dtype(), "cpu"
+
+
 def peak_position(u_fn_or_model, t, x_min, x_max, n=20001, batch=None):
     r"""The $x$ of $\max_x u(x, t)$ on a uniform grid of n points over [x_min, x_max].
     A network (torch.nn.Module) needs the case batch, for its input scaling and IC wrapping."""
-    if isinstance(u_fn_or_model, torch.nn.Module):
-        if batch is None:
-            raise ValueError("peak_position of a model needs the case batch")
-        model = u_fn_or_model
-        u_fn = lambda x, tt: field_u(model, x, tt, batch)  # noqa: E731
-        dtype = next(model.parameters()).dtype
-        device = next(model.parameters()).device
-    else:
-        u_fn = u_fn_or_model
-        dtype, device = torch.get_default_dtype(), "cpu"
+    u_fn, dtype, device = as_field(u_fn_or_model, batch)
     x = torch.linspace(x_min, x_max, n, dtype=dtype, device=device).reshape(-1, 1)
     with torch.no_grad():
         u = u_fn(x, torch.full_like(x, t))
