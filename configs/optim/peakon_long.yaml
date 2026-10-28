@@ -1,0 +1,11 @@
+# peakon.yaml with three times the iterations (Adam 15000, then L-BFGS 600); same max_iter and
+# tolerances. Use together with dtype=float64.
+stages:
+  - name: adam
+    iters: 15000
+    lr: 1.0e-3
+  - name: lbfgs
+    iters: 600
+    max_iter: 20
+    tolerance_change: 1.0e-15
+    tolerance_grad: 1.0e-12

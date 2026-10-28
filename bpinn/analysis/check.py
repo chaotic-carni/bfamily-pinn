@@ -1,6 +1,7 @@
 r"""Mechanical PASS/FAIL of an experiment's predictions against its result CSVs: the sweep's
 `check` step. Writes RESULTS.md: a summary table, one section per prediction (data table,
-threshold, values, verdict), the plots, and the run folders used. No prose.
+threshold, values, verdict), report tables without a threshold (if any: {title, data, [columns],
+[formats]}), the plots, and the run folders used. No prose.
 
 A prediction is {id, statement, data, rule, [show], [formats], [expect_rows], [report]}:
 - `data`: a data spec (load_data) giving one table;
@@ -11,7 +12,8 @@ A prediction is {id, statement, data, rule, [show], [formats], [expect_rows], [r
 - `report`: extra values printed without threshold: [{label, data, column, [agg], [format]}].
 
 Data spec, applied in this order: `csv` (a file in results/) or `concat` (list of data specs);
-`query` (pandas query, python engine); `rename` {old: new}; `assign` {column: constant};
+`merge` {csv, by, columns} (add those columns of another file, matched on column `by`, e.g. a
+measure's `group` onto its long table); `query` (pandas query, python engine); `rename` {old: new}; `assign` {column: constant};
 `extract` {new: [column, regex]} (first regex group, numeric where possible); `derive`
 {new: expression} (DataFrame.eval, in order); `groupby` (column or list) with `agg`
 {new: [fn, column]} (fn: mean, min, max, median, sum, count, first; an optional third element is a
@@ -75,6 +77,10 @@ def load_data(spec, results):
         df = pd.concat([load_data(s, results) for s in spec["concat"]], ignore_index=True)
     else:
         df = pd.read_csv(Path(results) / spec["csv"])
+    if "merge" in spec:
+        m = spec["merge"]
+        other = pd.read_csv(Path(results) / m["csv"])[[m["by"], *m["columns"]]]
+        df = df.merge(other, on=m["by"], how="left", sort=False)
     if "query" in spec:
         df = df.query(spec["query"], engine="python")
     if "rename" in spec:
@@ -91,15 +97,15 @@ def load_data(spec, results):
     for col, expr in (spec.get("derive") or {}).items():
         df = df.assign(**{col: df.eval(expr)})
     if "groupby" in spec:
-        keys = spec["groupby"]
+        keys = [spec["groupby"]] if isinstance(spec["groupby"], str) else list(spec["groupby"])
         rows = []
-        for key, g in df.groupby(keys, sort=True):
+        for key, g in df.groupby(spec["groupby"], sort=True):
             key = key if isinstance(key, tuple) else (key,)
-            row = dict(zip([keys] if isinstance(keys, str) else keys, key))
+            row = dict(zip(keys, key))
             for col, how in spec["agg"].items():
                 row[col] = _agg(g, *how)
             rows.append(row)
-        df = pd.DataFrame(rows)
+        df = pd.DataFrame(rows, columns=[*keys, *spec["agg"]])
     for col, expr in (spec.get("post") or {}).items():
         df = df.assign(**{col: df.eval(expr)})
     if "sort" in spec:
@@ -349,7 +355,8 @@ def plot(spec, results):
     """One figure from a plot spec: {out, data, x, y (column or list), [kind: line|scatter],
     [group] (one series per value), [panels] (one panel per value of a column) or
     [y_panels: true] (one panel per y column), [logy] (true or list of y columns),
-    [hline] (number, or {y column: value}), [diag] (y = x line), [title]}."""
+    [hline] (number, or {y column: value}), [diag] (y = x line), [ref] ({y column: reference
+    column}: the reference column drawn once per panel, dashed black), [title]}."""
     df = load_data(spec["data"], results)
     ys = [spec["y"]] if isinstance(spec["y"], str) else list(spec["y"])
     if spec.get("panels"):
@@ -378,6 +385,10 @@ def plot(spec, results):
             value = hline.get(y) if isinstance(hline, dict) else hline
             if value is not None:
                 ax.axhline(value, color="k", lw=0.8, ls=":")
+        refs = [(spec.get("ref") or {}).get(y) for y in cols]
+        r = d.drop_duplicates(spec["x"]).sort_values(spec["x"])
+        for i, ref in enumerate(c for c in refs if c is not None):
+            ax.plot(r[spec["x"]], r[ref], "k--", lw=0.9, label=None if i else "reference")
         if spec.get("diag"):
             lim = [min(d[spec["x"]].min(), d[cols].min().min()), max(d[spec["x"]].max(), d[cols].max().max())]
             ax.plot(lim, lim, "k:", lw=0.8)
@@ -415,8 +426,18 @@ def runs_used(results, sources):
     return lines
 
 
-def check(title, predictions, results, plots=(), sources=()):
-    """Write results/RESULTS.md; returns {id: verdict}."""
+def report_table(spec, results):
+    """A table without a threshold: {title, data, [columns], [formats]}."""
+    try:
+        df = load_data(spec["data"], results)
+    except FileNotFoundError as err:
+        return f"### {spec['title']}\n\ndata missing (`{Path(err.filename).name}`)"
+    return f"### {spec['title']}\n\n" + frame_table(df, spec.get("formats") or {}, spec.get("columns"))
+
+
+def check(title, predictions, results, plots=(), sources=(), tables=()):
+    """Write results/RESULTS.md; returns {id: verdict}. tables: report tables without a
+    threshold, in a "Tables" section after the predictions (left out when there are none)."""
     results = Path(results)
     verdicts, sections = {}, []
     for pred in predictions:
@@ -430,7 +451,10 @@ def check(title, predictions, results, plots=(), sources=()):
         except FileNotFoundError as err:
             figs.append(f"plot `{spec['out']}`: data missing (`{Path(err.filename).name}`)")
     body = [f"# {title}", "", table(["id", "result"], [[k, v] for k, v in verdicts.items()]), "",
-            "## Predictions", "", "\n\n".join(sections), "", "## Plots", "", "\n\n".join(figs), "",
+            "## Predictions", "", "\n\n".join(sections), ""]
+    if tables:
+        body += ["## Tables", "", "\n\n".join(report_table(t, results) for t in tables), ""]
+    body += ["## Plots", "", "\n\n".join(figs), "",
             "## Run folders used", ""] + runs_used(results, sources)
     (results / "RESULTS.md").write_text("\n".join(body) + "\n")
     print("\n".join(f"{k}: {v}" for k, v in verdicts.items()))

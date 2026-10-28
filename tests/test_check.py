@@ -137,3 +137,52 @@ def test_results_md_layout(results):
                      "## Plots", "## Run folders used"]
     assert "| P1 | PASS |" in text and "| a2 | 0.300 | yes |" in text and "max y: 3.00" in text
     assert "- `b2`: `r/b2`" in text and (results / "p.png").exists()
+
+
+def test_plot_draws_the_reference_once_per_panel(tmp_path, monkeypatch):
+    import bpinn.analysis.check as chk
+    t = [0.0, 1.0, 2.0]
+    pd.DataFrame({"run_name": ["a"] * 3 + ["b"] * 3, "g": ["A"] * 3 + ["B"] * 3, "t": t * 2,
+                  "q": [0, 1.1, 2.1, 0, 0.9, 1.8], "q_ref": t * 2}).to_csv(tmp_path / "c.csv", index=False)
+    figs = []
+    monkeypatch.setattr(chk.plt, "close", figs.append)
+    chk.plot({"out": "c.png", "data": {"csv": "c.csv"}, "x": "t", "y": "q", "group": "run_name",
+              "panels": "g", "ref": {"q": "q_ref"}}, tmp_path)
+    for ax in figs[0].axes:
+        lines = [ln for ln in ax.get_lines() if ln.get_label() == "reference"]
+        assert len(ax.get_lines()) == 2 and len(lines) == 1
+        assert list(lines[0].get_xdata()) == t and list(lines[0].get_ydata()) == t
+    assert (tmp_path / "c.png").exists()
+
+
+def test_report_tables_section(results):
+    tables = [{"title": "all rows", "data": {"csv": "t.csv", "query": 'group == "A"'}, "columns": ["run_name", "x"],
+               "formats": {"x": ".3f"}},
+              {"title": "absent", "data": {"csv": "absent.csv"}}]
+    check("T results", [], results, tables=tables)
+    text = (results / "RESULTS.md").read_text()
+    heads = [line for line in text.splitlines() if line.startswith("#")]
+    assert heads == ["# T results", "## Predictions", "## Tables", "### all rows", "### absent", "## Plots",
+                     "## Run folders used"]
+    assert "| run_name | x |" in text and "| a2 | 0.300 |" in text and "data missing (`absent.csv`)" in text
+    check("T results", [], results)
+    assert "## Tables" not in (results / "RESULTS.md").read_text()
+
+
+def test_grouping_no_rows_gives_missing(results):
+    data = {"csv": "t.csv", "query": 'group == "C"', "groupby": "group",
+            "agg": {"hi": ["max", "x"], "lo": ["min", "x"]}, "post": {"spread": "hi - lo"}}
+    df = load_data(data, results)
+    assert len(df) == 0 and list(df.columns) == ["group", "hi", "lo", "spread"]
+    pred = {"id": "P", "statement": "s", "data": data, "expect_rows": 1,
+            "rule": {"name": "all_gt", "column": "spread", "threshold": 0.1}}
+    assert evaluate(pred, results)[0] == "MISSING"
+
+
+def test_merge_adds_columns_by_key(results):
+    pd.DataFrame({"run_name": ["b0", "a1", "b0", "zz"], "t": [0, 0, 1, 0]}).to_csv(results / "long.csv", index=False)
+    df = load_data({"csv": "long.csv", "merge": {"csv": "t.csv", "by": "run_name", "columns": ["group", "seed"]},
+                    "query": 'group == "B"'}, results)
+    assert df.run_name.tolist() == ["b0", "b0"] and df.t.tolist() == [0, 1] and df.seed.tolist() == [0, 0]
+    df = load_data({"csv": "long.csv", "merge": {"csv": "t.csv", "by": "run_name", "columns": ["group"]}}, results)
+    assert df.group.tolist()[:3] == ["B", "A", "B"] and pd.isna(df.group[3])

@@ -52,7 +52,7 @@ bfamily-pinn/
 │   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (fit by data), toy_sin
 │   ├── model/                    mlp, field_mlp, ode_pinn
 │   ├── loss/                     toy, peakon_ode, peakon_ode_H, ch_field, ch_field_hard, field_data
-│   └── optim/                    adam, lbfgs, adam_lbfgs, peakon
+│   └── optim/                    adam, lbfgs, adam_lbfgs, peakon, peakon_long (3x the peakon iterations)
 ├── experiments/                  one folder per experiment, data only (section 13)
 │   ├── E01_ch_peakon/            failure study of the field PINN on the CH peakon
 │   │   ├── PLAN.md               the brief's context, tests and pre-stated predictions
@@ -60,7 +60,8 @@ bfamily-pinn/
 │   │   ├── logs/                 runner and per-step logs (not tracked)
 │   │   └── results/              CSVs, figures, STATUS.md, RESULTS.md (tracked)
 │   ├── E02_ch_peakon_ic/         hard-IC collapse and the IC-weight trade-off (same layout as E01)
-│   └── E03_ch_peakon2/           the same questions on two interacting peaks (same layout as E01)
+│   ├── E03_ch_peakon2/           the same questions on two interacting peaks (same layout as E01)
+│   └── E04_long_wide/            longer training and wider networks on one and two peaks (same layout as E01)
 ├── reports/holden_raynaud/       summary tables and figures of the holden_raynaud family
 ├── tests/                        pytest suite (section 10)
 └── docs/STRUCTURE.md             this document
@@ -160,7 +161,7 @@ The config only contains names (`model: ode_pinn`, `loss term: peakon_ode`). A *
 | `LOSSES` | `bpinn/losses/registry.py` | `toy_ode`, `toy_ic`, `peakon_ode`, `peakon_momentum`, `peakon_hamiltonian`, `ch_pde`, `ch_ic`, `ch_bc`, `field_data` |
 | `OPTIMIZERS` | `bpinn/optim/registry.py` | `adam`, `lbfgs` |
 | `FIELDS` | `bpinn/diagnostics/fields.py` | `peakon_field`, `gaussian_field`, `peakon_sum_field` |
-| `MEASURES` | `bpinn/analysis/measure.py` | `meta`, `evaluator`, `loss_terms`, `u_at`, `peak_position`, `peak_trajectory`, `peaks_trajectory`, `position_at`, `height_at`, `position_error_at`, `mean_speed`, `mean_height`, `speed_height_error`, `n_missing`, `conservation`, `training_curves` |
+| `MEASURES` | `bpinn/analysis/measure.py` | `meta`, `evaluator`, `loss_terms`, `u_at`, `peak_position`, `peak_trajectory`, `peaks_trajectory`, `position_at`, `height_at`, `position_error_at`, `reference_trajectory`, `mean_speed`, `mean_height`, `speed_height_error`, `n_missing`, `conservation`, `training_curves` |
 | `RULES` | `bpinn/analysis/check.py` | `all_lt`, `all_gt`, `mean_ratio_ge`, `monotone`, `within_range_of`, `argmin_within`, `equal_to_decimals`, `all_of`, `any_of` |
 
 A component registers itself with a decorator:
@@ -350,7 +351,7 @@ and check on it with `cat experiments/<name>/results/STATUS.md` or `tail -n 30 e
 | `scan` | `diagnostics/field_scan.py`: a `FIELDS` family over a grid | `name`, `out`, `case`, `field`, `grid`, `quantities` (`loss_terms`, `dense_pde`, `travelling_I`, `n_strip`), `fixed`, `device` (default cpu) |
 | `compare` | `diagnostics/loss_compare.py` | `name`, `out`, `case`, `loss`, `groups: [{label, family, run_names}]`, `u_at_T` |
 | `measure` | `analysis/measure.py` | `name`, `out`, `long_out`, `select`, `measures`, `n_t` (time grid on $[0,T]$, default 201), `case` (`own` or a case name), `sort_by` |
-| `check` | `analysis/check.py`: `predictions` and `plots` → `RESULTS.md` | `name` |
+| `check` | `analysis/check.py`: `predictions`, `tables` and `plots` → `RESULTS.md` | `name` |
 
 **Matrix.** Any list entry that is a dict with a `matrix` key becomes one entry per matrix point, with `{k}` (or `{k:fmt}`) filled in everywhere inside it. A string that is exactly `"{k}"` keeps the value's type. A matrix is either a dict of lists (the product, first key outermost) or a list of dicts (explicit points). Other braces, such as LaTeX, are left alone.
 
@@ -368,7 +369,8 @@ and check on it with `cat experiments/<name>/results/STATUS.md` or `tail -n 30 e
 | `position_error_at` {t, columns} | $\lvert\hat q_i(t)-q_i(t)\rvert$ against the RK reference |
 | `mean_speed`, `mean_height` {t0, t1, column, peak} | mean speed and height over a window |
 | `speed_height_error` {dt, t0, t1, columns} | per peak, median $\lvert\hat v_i-\hat h_i\rvert/\hat h_i$ ($\hat v_i$ by central difference over $\pm$dt), times with all peaks found |
-| `n_missing` {column} | times with a peak missing |
+| `reference_trajectory` {long} | none; the exact $q_i(t)$ (RK) and tip heights $u(q_i,t)$ into the long table (default `q_ref{i}`, `h_ref{i}`) |
+| `n_missing` {column, t0, t1, times_column} | times with a peak missing, counting only times in $[t_0,t_1]$ (default all); `times_column` adds the number of times in the window |
 | `conservation` {n, long} | `M0_rel`, `E0_rel` (relative to exact), `M_drift`, `E_drift`; `long` adds $M$, $E$ |
 | `training_curves` {columns, dropna} | rows of `metrics.csv` into the long table |
 
@@ -376,15 +378,16 @@ and check on it with `cat experiments/<name>/results/STATUS.md` or `tail -n 30 e
 
 A data spec is applied in this order:
 1. `csv` (a file in `results/`) or `concat` (a list of data specs);
-2. `query` (pandas, python engine);
-3. `rename`;
-4. `assign` (constant columns);
-5. `extract` {new: [column, regex]};
-6. `derive` {new: expression};
-7. `groupby` with `agg` {new: [fn, column, (query)]}, where fn is mean, min, max, median, sum, count, first, or argmin/argmax with a key column;
-8. `post` (expressions after aggregation);
-9. `sort`;
-10. `columns`.
+2. `merge` {csv, by, columns}: adds those columns of another file, matched on column `by` (e.g. a measurement's `group` onto its long table);
+3. `query` (pandas, python engine);
+4. `rename`;
+5. `assign` (constant columns);
+6. `extract` {new: [column, regex]};
+7. `derive` {new: expression};
+8. `groupby` with `agg` {new: [fn, column, (query)]}, where fn is mean, min, max, median, sum, count, first, or argmin/argmax with a key column (no rows in, no rows out, with the same columns);
+9. `post` (expressions after aggregation);
+10. `sort`;
+11. `columns`.
 
 **Rules (`RULES`).** `where` limits the rows any rule looks at.
 
@@ -404,13 +407,17 @@ Additions to the brief's list, each generic: a threshold given as an aggregate o
 - `kind`: `line` or `scatter`;
 - `group`: one series per value of a column;
 - `panels`: one panel per value of a column, or `y_panels: true` for one panel per y column;
-- `logy`, `hline`, `diag` (a $y=x$ line), `title`.
+- `logy`, `hline`, `diag` (a $y=x$ line), `title`;
+- `ref` {y column: reference column}: the reference column drawn once per panel, dashed black.
+
+**Tables.** `tables` lists tables without a threshold, each {`title`, `data`, `columns`, `formats`}. They go in a "Tables" section after the predictions, which is left out when a spec has none.
 
 **RESULTS.md** holds:
 1. the summary table (id, result);
 2. one section per prediction: data table, threshold, the rule's values, verdict;
-3. the plots;
-4. the run folders used, taken from the `run_name` and `run` columns of the step outputs.
+3. the tables, if any;
+4. the plots;
+5. the run folders used, taken from the `run_name` and `run` columns of the step outputs.
 
 It has no prose.
 
@@ -620,6 +627,14 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 ---
 
 ## Changelog
+
+**2026-10-28: E04: long-training optim config, n_missing window, spec and plan**
+- `configs/optim/peakon_long.yaml`: `peakon.yaml` with three times the iterations (Adam 15000, L-BFGS 600).
+- `n_missing` gets optional `t0`, `t1` (count only times in $[t_0,t_1]$) and `times_column`; the defaults give the old counts.
+- New measurement `reference_trajectory` (exact peak positions and tip heights into the long table). Plots get `ref` (a reference curve per panel). Data specs get `merge` (columns of another file by key), and `groupby` on no rows now gives an empty table with the right columns, so the prediction is MISSING instead of an error. Specs get `tables` (report tables without a threshold, a "Tables" section of `RESULTS.md`). E01–E03 regenerate unchanged.
+- `experiments/E04_long_wide/`: `PLAN.md` and `spec.yaml`. Tests for each addition in `test_measure.py` and `test_check.py`.
+- E01, E02 and E03 `results/` regenerated in place by the engine (`<name>: results` commits).
+- E04 runs with `--jobs 1`: the final evaluation of a width-256 peakon2 run ($H^1$ error on $201\times4000$ points in one batch) peaks at 5953 of 6144 MiB, and two or three such runs at once stalled.
 
 **2026-10-27: Generic experiment engine: sweep, measure, check; E01-E03 as specs**
 - `bpinn/sweep.py`: an experiment runner driven by `experiments/<name>/spec.yaml`, with `run`, `scan`, `compare`, `measure` and `check` steps, `--jobs`, resuming, failure handling, `STATUS.md` and the results commit (section 13). It replaces the `run_all.sh` scripts.

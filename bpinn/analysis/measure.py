@@ -199,6 +199,20 @@ def peaks_traj(ctx, n_peaks, n=40001, min_height=0.0, long=None):
     return _store_traj(ctx, q, h, long)
 
 
+@MEASURES.register("reference_trajectory")
+def reference_trajectory(ctx, long=None):
+    r"""Exact peak positions $q_i(t)$ (RK solution for the case's peakons) and tip heights
+    $u(q_i,t)=\sum_j p_j e^{-|q_i-q_j|}$ at the grid times into the long table;
+    long: {q: "q_ref{i}", h: "h_ref{i}"} (the default; i from 1 in the order of the case's q0)."""
+    ref = solve_peakons(list(ctx.cfg.q0), list(ctx.cfg.p0), ctx.t, b=float(ctx.cfg.b))
+    h = (ref.p[:, None, :] * np.exp(-np.abs(ref.q[:, :, None] - ref.q[:, None, :]))).sum(2)
+    names = _long_names(long or {"q": "q_ref{i}", "h": "h_ref{i}"}, ref.q.shape[1])
+    for values, cols in ((ref.q, names[0]), (h, names[1])):
+        for i, col in enumerate(cols):
+            ctx.long[col] = values[:, i]
+    return {}
+
+
 @MEASURES.register("position_at")
 def position_at(ctx, t, columns):
     """Peak positions at the grid time nearest to t, one column per peak."""
@@ -261,10 +275,19 @@ def speed_height_error(ctx, dt, t0, t1, columns):
 
 
 @MEASURES.register("n_missing")
-def n_missing(ctx, column="n_missing"):
-    """Number of grid times where at least one peak is missing."""
+def n_missing(ctx, column="n_missing", t0=None, t1=None, times_column=None):
+    r"""Number of grid times where at least one peak is missing, counting only times in
+    $[t_0, t_1]$ (default: the whole grid). times_column: also give the number of grid times
+    in the window."""
     q, _ = _need_traj(ctx)
-    return {column: int(np.isnan(q).any(1).sum())}
+    eps = 1e-9 * ctx.T
+    lo = -np.inf if t0 is None else ctx.time(t0) - eps
+    hi = np.inf if t1 is None else ctx.time(t1) + eps
+    window = (ctx.t >= lo) & (ctx.t <= hi)
+    out = {column: int(np.isnan(q[window]).any(1).sum())}
+    if times_column:
+        out[times_column] = int(window.sum())
+    return out
 
 
 @MEASURES.register("conservation")

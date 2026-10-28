@@ -1,0 +1,243 @@
+# E04: longer training and wider networks. Plan and thresholds: PLAN.md.
+# Run: python -m bpinn.sweep experiments/E04_long_wide/spec.yaml --jobs 1
+# (one width-256 peakon2 run peaks at 5953 of 6144 MiB in its final evaluation; two or three at
+# once stalled in the smoke test, so the runs go one at a time on the 6 GB GPU)
+name: E04
+title: E04 results
+common: [family=failure_study, model=field_mlp, loss=ch_field, dtype=float64, device=cuda, eval_every=100]
+
+steps:
+  # all seed-0 runs, then seed 1, then seed 2: a partial result still covers every condition once.
+  # L: three times the standard budget (optim=peakon_long); W: width 128 / 256, depth 4.
+  - {type: run, matrix: {k: [0]}, run_name: "E04-L-base s{k}",
+     overrides: ["seed={k}", case=peakon2_field, optim=peakon_long]}
+  - {type: run, matrix: {k: [0]}, run_name: "E04-L-warm s{k}", init_from: {run_name: "E03-T6-soft s{k}"},
+     overrides: ["seed={k}", case=peakon2_field, optim=peakon_long]}
+  - {type: run, matrix: {k: [0], w: [128, 256]}, run_name: "E04-W{w}-p1 s{k}",
+     overrides: ["seed={k}", case=peakon1_field, optim=peakon, "model.width={w}"]}
+  - {type: run, matrix: {k: [0], w: [128, 256]}, run_name: "E04-W{w}-p2 s{k}",
+     overrides: ["seed={k}", case=peakon2_field, optim=peakon, "model.width={w}"]}
+
+  - {type: run, matrix: {k: [1]}, run_name: "E04-L-base s{k}",
+     overrides: ["seed={k}", case=peakon2_field, optim=peakon_long]}
+  - {type: run, matrix: {k: [1]}, run_name: "E04-L-warm s{k}", init_from: {run_name: "E03-T6-soft s{k}"},
+     overrides: ["seed={k}", case=peakon2_field, optim=peakon_long]}
+  - {type: run, matrix: {k: [1], w: [128, 256]}, run_name: "E04-W{w}-p1 s{k}",
+     overrides: ["seed={k}", case=peakon1_field, optim=peakon, "model.width={w}"]}
+  - {type: run, matrix: {k: [1], w: [128, 256]}, run_name: "E04-W{w}-p2 s{k}",
+     overrides: ["seed={k}", case=peakon2_field, optim=peakon, "model.width={w}"]}
+
+  - {type: run, matrix: {k: [2]}, run_name: "E04-L-base s{k}",
+     overrides: ["seed={k}", case=peakon2_field, optim=peakon_long]}
+  - {type: run, matrix: {k: [2]}, run_name: "E04-L-warm s{k}", init_from: {run_name: "E03-T6-soft s{k}"},
+     overrides: ["seed={k}", case=peakon2_field, optim=peakon_long]}
+  - {type: run, matrix: {k: [2], w: [128, 256]}, run_name: "E04-W{w}-p1 s{k}",
+     overrides: ["seed={k}", case=peakon1_field, optim=peakon, "model.width={w}"]}
+  - {type: run, matrix: {k: [2], w: [128, 256]}, run_name: "E04-W{w}-p2 s{k}",
+     overrides: ["seed={k}", case=peakon2_field, optim=peakon, "model.width={w}"]}
+
+  # one-peak runs and baselines, each on its own case, 201 times
+  - type: measure
+    name: p1
+    out: p1.csv
+    long_out: p1_curves.csv
+    n_t: 201
+    select:
+      - {matrix: {w: [128, 256], k: [0, 1, 2]}, group: "E04-W{w}-p1", family: failure_study,
+         run_names: ["E04-W{w}-p1 s{k}"], columns: {label: "s{k}", width: "{w}"}}
+      - {matrix: {k: [0, 1, 2, 3, 4]}, group: baseline-p1, family: holden_raynaud,
+         run_names: ["peakon1_field s{k}"], columns: {label: "s{k}", width: 64}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field, total: true}
+      - {name: peak_trajectory, long: {q: q_hat, h: h_hat}}
+      - {name: reference_trajectory, long: {q: q_ref, h: h_ref}}
+      - {name: height_at, t: 0, columns: [h_0]}
+      - {name: position_at, t: T, columns: [q_T]}
+      - {name: conservation, long: true}
+      - {name: meta, keys: {wall_s: wall_s, start_rel_l2_u: init_eval.rel_l2_u, end_rel_l2_u: end_eval.rel_l2_u}}
+
+  # two-peak runs and comparison groups, each on its own case, 401 times
+  - type: measure
+    name: p2
+    out: p2.csv
+    long_out: p2_curves.csv
+    n_t: 401
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E04-L-base, family: failure_study,
+         run_names: ["E04-L-base s{k}"], columns: {label: "s{k}", width: 64}}
+      - {matrix: {k: [0, 1, 2]}, group: E04-L-warm, family: failure_study,
+         run_names: ["E04-L-warm s{k}"], columns: {label: "s{k}", width: 64}}
+      - {matrix: {w: [128, 256], k: [0, 1, 2]}, group: "E04-W{w}-p2", family: failure_study,
+         run_names: ["E04-W{w}-p2 s{k}"], columns: {label: "s{k}", width: "{w}"}}
+      - {matrix: {k: [0, 1, 2, 3, 4]}, group: baseline-p2, family: holden_raynaud,
+         run_names: ["peakon2_field s{k}"], columns: {label: "s{k}", width: 64}}
+      - {matrix: {k: [0, 1, 2]}, group: T7, family: failure_study,
+         run_names: ["E03-T7-soft s{k}"], columns: {label: "s{k}", width: 64}}
+      - {matrix: {k: [0, 1, 2]}, group: near-true-p2, family: failure_study,
+         run_names: ["E03-T6-soft s{k}"], columns: {label: "s{k}", width: 64}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field, total: true}
+      - {name: peaks_trajectory, n_peaks: 2, min_height: 0.05, long: {q: "q{i}", h: "h{i}"}}
+      - {name: reference_trajectory, long: {q: "q{i}_ref", h: "h{i}_ref"}}
+      - {name: n_missing, t0: 1, t1: 7, times_column: n_times}
+      - {name: conservation, long: true}
+      - {name: meta, keys: {wall_s: wall_s, start_rel_l2_u: init_eval.rel_l2_u, end_rel_l2_u: end_eval.rel_l2_u}}
+
+  # training-loss curves: long runs next to the standard-length ones
+  - type: measure
+    name: train
+    out: train.csv
+    long_out: train_curves.csv
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E04-L-base, family: failure_study, run_names: ["E04-L-base s{k}"]}
+      - {matrix: {k: [0, 1, 2, 3, 4]}, group: baseline-p2, family: holden_raynaud, run_names: ["peakon2_field s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E04-L-warm, family: failure_study, run_names: ["E04-L-warm s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: T7, family: failure_study, run_names: ["E03-T7-soft s{k}"]}
+    measures:
+      - {name: meta, keys: {wall_s: wall_s}}
+      - {name: training_curves, columns: [total], dropna: total}
+
+  - type: check
+    name: summary
+
+predictions:
+  - id: P9a
+    statement: "Longer training lowers the loss (sanity). Mean final total loss under `ch_field`, threshold: `baseline-p2` mean $\\geq 1\\times$ `E04-L-base` mean"
+    data: {csv: p2.csv, query: 'group in ["baseline-p2", "E04-L-base"]'}
+    expect_rows: 8
+    show: [group, run_name, total, ch_pde, ch_ic, ch_bc]
+    formats: {total: .3e, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e}
+    rule: {name: mean_ratio_ge, column: total, a: 'group == "baseline-p2"', b: 'group == "E04-L-base"', k: 1}
+
+  - id: P9b
+    statement: "Longer training does not fix the answer. Final `rel_l2_u`, threshold: all `E04-L-base` and `E04-L-warm` runs $>0.2$"
+    data: {csv: p2.csv, query: 'group in ["E04-L-base", "E04-L-warm"]'}
+    expect_rows: 6
+    show: [group, run_name, rel_l2_u]
+    formats: {rel_l2_u: .4f}
+    rule: {name: all_gt, column: rel_l2_u, threshold: 0.2}
+
+  - id: P9c
+    statement: "Warm starts still end at different answers. Spread (max − min) of final `rel_l2_u` over the 3 `E04-L-warm` seeds, threshold: $>0.1$"
+    data:
+      csv: p2.csv
+      query: 'group == "E04-L-warm"'
+      groupby: group
+      agg: {n: [count, rel_l2_u], max_rel_l2_u: [max, rel_l2_u], min_rel_l2_u: [min, rel_l2_u]}
+      post: {spread: "max_rel_l2_u - min_rel_l2_u"}
+    expect_rows: 1
+    formats: {max_rel_l2_u: .4f, min_rel_l2_u: .4f, spread: .4f}
+    rule: {name: all_gt, column: spread, threshold: 0.1}
+
+  - id: P9d
+    statement: "Long runs still lose energy. Max relative drift of $E$, threshold: all `E04-L-base` and `E04-L-warm` runs $>0.1$"
+    data: {csv: p2.csv, query: 'group in ["E04-L-base", "E04-L-warm"]'}
+    expect_rows: 6
+    show: [group, run_name, E_drift, E0_rel]
+    formats: {E_drift: .4f, E0_rel: .4f}
+    rule: {name: all_gt, column: E_drift, threshold: 0.1}
+
+  - id: P10a
+    statement: "Width does not change the one-peak answer. `E04-W*-p1` $\\hat q(T)$ and $\\hat h(0)$, threshold: every run inside [min − 0.05, max + 0.05] of the `baseline-p1` runs for $\\hat q(T)$ and inside [min − 0.02, max + 0.02] for $\\hat h(0)$"
+    data: {csv: p1.csv}
+    expect_rows: 11
+    show: [group, run_name, q_T, h_0]
+    formats: {q_T: .4f, h_0: .4f}
+    rule:
+      name: all_of
+      rules:
+        - {name: within_range_of, column: q_T, a: 'group != "baseline-p1"', b: 'group == "baseline-p1"', margin: 0.05}
+        - {name: within_range_of, column: h_0, a: 'group != "baseline-p1"', b: 'group == "baseline-p1"', margin: 0.02}
+
+  - id: P10b
+    statement: "The widest network reaches a loss at least as low. Mean final total loss under `ch_field`, threshold: `baseline-p1` mean $\\geq 1\\times$ `E04-W256-p1` mean"
+    data: {csv: p1.csv, query: 'group in ["baseline-p1", "E04-W256-p1"]'}
+    expect_rows: 8
+    show: [group, run_name, total, ch_pde, ch_ic, ch_bc]
+    formats: {total: .3e, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e}
+    rule: {name: mean_ratio_ge, column: total, a: 'group == "baseline-p1"', b: 'group == "E04-W256-p1"', k: 1}
+
+  - id: P10c
+    statement: "Width does not fix two peaks. Final `rel_l2_u`, threshold: all `E04-W*-p2` runs $>0.5$"
+    data: {csv: p2.csv, query: 'group in ["E04-W128-p2", "E04-W256-p2"]'}
+    expect_rows: 6
+    show: [group, run_name, rel_l2_u]
+    formats: {rel_l2_u: .4f}
+    rule: {name: all_gt, column: rel_l2_u, threshold: 0.5}
+
+  - id: P10d
+    statement: "The two peaks still merge. `n_missing` (times with fewer than 2 peaks of height $\\geq 0.05$) over $t\\in[1,7]$, threshold: all `E04-W*-p2`, `E04-L-*` and `baseline-p2` runs more than half of the times in $[1,7]$ (`frac_missing` $= $ `n_missing` / `n_times` $>0.5$)"
+    data:
+      csv: p2.csv
+      query: 'group in ["E04-W128-p2", "E04-W256-p2", "E04-L-base", "E04-L-warm", "baseline-p2"]'
+      derive: {frac_missing: "n_missing / n_times"}
+    expect_rows: 17
+    show: [group, run_name, n_missing, n_times, frac_missing]
+    formats: {frac_missing: .4f}
+    rule: {name: all_gt, column: frac_missing, threshold: 0.5}
+
+  - id: P10e
+    statement: "Control: the merge measurement does not fire on a near-true network. `n_missing` over $t\\in[1,7]$, threshold: all `near-true-p2` runs 0 (`n_missing` $<1$)"
+    data: {csv: p2.csv, query: 'group == "near-true-p2"'}
+    expect_rows: 3
+    show: [group, run_name, n_missing, n_times]
+    rule: {name: all_lt, column: n_missing, threshold: 1}
+
+tables:
+  - title: "one peak (peakon1_field, 201 times), one row per run"
+    data: {csv: p1.csv}
+    columns: [group, run_name, width, rel_l2_u, h1_rel_max, total, ch_pde, ch_ic, ch_bc, h_0, q_T,
+              E0_rel, E_drift, M_drift, wall_s, start_rel_l2_u, end_rel_l2_u]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, total: .3e, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e,
+              h_0: .4f, q_T: .4f, E0_rel: .4f, E_drift: .4f, M_drift: .4f, wall_s: .0f,
+              start_rel_l2_u: .4f, end_rel_l2_u: .4f}
+  - title: "two peaks (each run on its own case, 401 times), one row per run"
+    data: {csv: p2.csv}
+    columns: [group, run_name, width, rel_l2_u, h1_rel_max, total, ch_pde, ch_ic, ch_bc, n_missing, n_times,
+              E0_rel, E_drift, M_drift, wall_s, start_rel_l2_u, end_rel_l2_u]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, total: .3e, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e,
+              E0_rel: .4f, E_drift: .4f, M_drift: .4f, wall_s: .0f, start_rel_l2_u: .4f, end_rel_l2_u: .4f}
+
+plots:
+  - out: p1_trajectories.png
+    data: {csv: p1_curves.csv}
+    x: t
+    y: [q_hat, h_hat]
+    y_panels: true
+    group: run_name
+    ref: {q_hat: q_ref, h_hat: h_ref}
+  - out: p2_positions.png
+    data: {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [q1, q2]
+    panels: group
+    group: run_name
+    ref: {q1: q1_ref, q2: q2_ref}
+  - out: p2_heights.png
+    data: {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [h1, h2]
+    panels: group
+    group: run_name
+    ref: {h1: h1_ref, h2: h2_ref}
+  - out: p1_energy.png
+    data: {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: p2_energy.png
+    data: {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: train_curves.png
+    data: {csv: train_curves.csv, merge: {csv: train.csv, by: run_name, columns: [group]}}
+    x: step
+    y: total
+    panels: group
+    group: run_name
+    logy: true

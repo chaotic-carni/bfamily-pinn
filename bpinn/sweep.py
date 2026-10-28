@@ -142,7 +142,8 @@ def execute(spec, step, results, runs_root):
     elif kind == "check":
         from bpinn.analysis.check import check
         sources = [s["out"] for s in spec["steps"] if s["type"] in ("scan", "compare", "measure")]
-        check(spec["title"], spec.get("predictions", []), results, spec.get("plots", []), sources)
+        check(spec["title"], spec.get("predictions", []), results, spec.get("plots", []), sources,
+              spec.get("tables", []))
     else:
         raise ValueError(f"unknown step type {kind}")
 

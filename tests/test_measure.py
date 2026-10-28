@@ -83,6 +83,36 @@ def test_two_peak_measures_on_the_exact_two_peakon_field(float64):
     assert list(ctx.long_frame().columns) == ["t", "q1", "q2", "h1", "h2"]
 
 
+def test_n_missing_counts_only_the_window(float64):
+    ctx, _ = two_peakon_context(9)                       # t = 0, 1, ..., 8
+    measure_context(ctx, [{"name": "peaks_trajectory", "n_peaks": 2}])
+    q, _ = ctx.traj
+    q[[0, 3, 7, 8], 1] = np.nan                           # second peak missing at t = 0, 3, 7, 8
+    assert measure_context(ctx, ["n_missing"]) == {"n_missing": 4}
+    assert measure_context(ctx, [{"name": "n_missing", "t0": 1, "t1": 7, "times_column": "n_t"}]) == \
+        {"n_missing": 2, "n_t": 7}
+    assert measure_context(ctx, [{"name": "n_missing", "t0": 4, "t1": "T"}]) == {"n_missing": 2}
+    assert measure_context(ctx, [{"name": "n_missing", "t0": 4, "t1": 6}]) == {"n_missing": 0}
+
+
+def test_reference_trajectory_matches_the_exact_peaks(float64):
+    cfg, x_min, x_max = case("peakon1_field")
+    ctx = FieldContext(peakon_field(1.0, 0), cfg, 11, x_min, x_max)
+    measure_context(ctx, ["reference_trajectory"])
+    assert np.allclose(ctx.long["q_ref1"], ctx.t, atol=1e-10) and np.allclose(ctx.long["h_ref1"], 1.0)
+    ctx, ref = two_peakon_context(9)
+    measure_context(ctx, [{"name": "peaks_trajectory", "n_peaks": 2, "long": True},
+                          {"name": "reference_trajectory", "long": {"q": "qr{i}", "h": "hr{i}"}}])
+    long = ctx.long_frame()
+    assert list(long.columns) == ["t", "q1", "q2", "h1", "h2", "qr1", "qr2", "hr1", "hr2"]
+    assert np.array_equal(long[["qr1", "qr2"]].to_numpy(), ref.q)
+    x_min, x_max = ctx.domain
+    delta = (x_max - x_min) / 40000
+    href = long[["hr1", "hr2"]].to_numpy()
+    assert np.abs(long[["q1", "q2"]].to_numpy() - ref.q).max() <= delta + 1e-12
+    assert np.abs(long[["h1", "h2"]].to_numpy() - href).max() <= href.max() * delta / 2 + 1e-12
+
+
 @pytest.mark.parametrize("name", ["peakon1_field", "peakon2_field"])
 def test_conservation_measure_on_exact_peakons(float64, name):
     # 6 times keep the kinks off the nodes of the conservation grid (see test_conservation.py)
