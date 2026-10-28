@@ -1,0 +1,4 @@
+group,label,run_name,run,start_rel_l2_u,end_rel_l2_u
+T7,s0,E03-T7-soft s0,runs/failure_study/2026-10-27_13-49-17_mlp_peakon2_s0,0.0030692344670811317,0.44682421234179226
+T7,s1,E03-T7-soft s1,runs/failure_study/2026-10-27_13-58-18_mlp_peakon2_s1,0.003132174446755137,0.23033346132466936
+T7,s2,E03-T7-soft s2,runs/failure_study/2026-10-27_14-08-54_mlp_peakon2_s2,0.003461956654458161,0.8114685700366409
