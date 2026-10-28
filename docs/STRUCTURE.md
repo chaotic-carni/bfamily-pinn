@@ -27,7 +27,7 @@ bfamily-pinn/
 │   │   ├── registry.py           CASES, EVALUATORS, TRACKERS
 │   │   ├── toy.py                toy ODE case
 │   │   ├── peakons.py            ODE-PINN peakon case and evaluator
-│   │   └── peakon_field.py       field-PINN peakon case (optional n_data points), evaluator, tracker
+│   │   └── peakon_field.py       field-PINN peakon case (optional n_data points), evaluator (chunked network pass), tracker
 │   ├── diagnostics/              measurements of given fields or saved networks, no training
 │   │   ├── fields.py             analytic fields (FIELDS registry): smoothed travelling peakon, Gaussian control, peakon sum
 │   │   ├── field_scan.py         loss terms and related quantities of a field family over a parameter grid
@@ -281,6 +281,7 @@ The ODE right-hand side is written once, in PyTorch, and used both by the refere
 - registries: every component is registered, unknown names fail clearly;
 - building blocks: derivatives, model shapes, loss rules (no empty list, no negative weights);
 - physics: hand-computed values, energy conservation, the paper's numbers;
+- the field evaluator: the chunked network pass equals the one-batch version (`test_evaluator.py`);
 - the full pipeline: a short run from the command line writes every file; a forced failure is recorded as failed; archive and undo work;
 - diagnostics: residual and loss of analytic fields, peak tracking (`test_trajectory.py`), conservation (`test_conservation.py`), loss comparison (`test_loss_compare.py`), field scan (`test_field_scan.py`);
 - the experiment engine: sweep runner on tiny CPU runs (parallel equals sequential, `init_from` waits, resume, failure handling: `test_sweep.py`), measurements on exact peakon fields (`test_measure.py`), every check rule with a PASS and a FAIL case (`test_check.py`).
@@ -627,6 +628,12 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 ---
 
 ## Changelog
+
+**2026-10-28: Evaluator: chunked evaluation to bound GPU memory**
+- `peakon_field_eval` (`bpinn/data/peakon_field.py`) runs the network on its $L^2$ and $H^1$ grids in chunks of at most `EVAL_CHUNK = 50000` points, with autograd per chunk. Same points, same formulas, same outputs. Before, the $H^1$ grid ($201\times4000$ points for peakon2) went through in one pass, and a width-256 run peaked at 5953 of 6144 MiB.
+- `tests/test_evaluator.py`: on CPU in float64, random `field_mlp` of width 64 and 256, the chunked metrics and arrays equal the one-batch version (kept only in the test) to a relative $10^{-12}$.
+- E01–E03 regenerated outside the repo with `--out`: verdicts unchanged, CSV values equal (largest relative difference 0).
+- Width-256 peakon2 sandbox smoke run (Adam 20, L-BFGS 2): one run peaks at 1963 MiB (was 5953); three at once finish in 133 s with a peak of 5731 of 6144 MiB. E04 goes back to `--jobs 3` (spec header updated).
 
 **2026-10-28: E04: long-training optim config, n_missing window, spec and plan**
 - `configs/optim/peakon_long.yaml`: `peakon.yaml` with three times the iterations (Adam 15000, L-BFGS 600).

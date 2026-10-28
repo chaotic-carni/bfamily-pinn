@@ -20,6 +20,8 @@ from bpinn.losses.ch_field import field_u
 from bpinn.physics.peakons import u_from_peakons
 from bpinn.reference.rk_solver import solve_peakons
 
+EVAL_CHUNK = 50_000  # most points per network pass in the evaluator
+
 
 def _reference(case_cfg, times):
     q0, p0 = np.array(list(case_cfg.q0), float), np.array(list(case_cfg.p0), float)
@@ -123,14 +125,19 @@ def peakon_field_eval(model, case_cfg, device):
     q_ref, p_ref = torch.from_numpy(ref.q), torch.from_numpy(ref.p)
 
     def net(x_grid):
-        """u and u_x of the network on x_grid for every evaluation time: (T, m) each."""
+        """u and u_x of the network on x_grid for every evaluation time: (T, m) each, in chunks
+        of at most EVAL_CHUNK points (autograd per chunk) to bound memory."""
         T, m = len(t_eval), len(x_grid)
-        x = torch.as_tensor(np.tile(x_grid, T), dtype=dtype, device=device).reshape(-1, 1)
-        t = torch.as_tensor(np.repeat(t_eval, m), dtype=dtype, device=device).reshape(-1, 1)
-        x.requires_grad_(True)
-        u = field_u(model, x, t, batch)
-        u_x = torch.autograd.grad(u.sum(), x)[0]
-        return u.detach().double().cpu().reshape(T, m), u_x.detach().double().cpu().reshape(T, m)
+        x_all = torch.as_tensor(np.tile(x_grid, T), dtype=dtype, device=device).reshape(-1, 1)
+        t_all = torch.as_tensor(np.repeat(t_eval, m), dtype=dtype, device=device).reshape(-1, 1)
+        us, uxs = [], []
+        for i in range(0, len(x_all), EVAL_CHUNK):
+            x = x_all[i:i + EVAL_CHUNK].clone().requires_grad_(True)
+            u = field_u(model, x, t_all[i:i + EVAL_CHUNK], batch)
+            u_x = torch.autograd.grad(u.sum(), x)[0]
+            us.append(u.detach().double().cpu())
+            uxs.append(u_x.detach().double().cpu())
+        return torch.cat(us).reshape(T, m), torch.cat(uxs).reshape(T, m)
 
     x_plot = _x_plot(case_cfg, ref)
     u, _ = net(x_plot)

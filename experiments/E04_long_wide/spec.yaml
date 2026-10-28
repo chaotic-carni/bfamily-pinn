@@ -1,7 +1,5 @@
 # E04: longer training and wider networks. Plan and thresholds: PLAN.md.
-# Run: python -m bpinn.sweep experiments/E04_long_wide/spec.yaml --jobs 1
-# (one width-256 peakon2 run peaks at 5953 of 6144 MiB in its final evaluation; two or three at
-# once stalled in the smoke test, so the runs go one at a time on the 6 GB GPU)
+# Run: python -m bpinn.sweep experiments/E04_long_wide/spec.yaml --jobs 3
 name: E04
 title: E04 results
 common: [family=failure_study, model=field_mlp, loss=ch_field, dtype=float64, device=cuda, eval_every=100]
