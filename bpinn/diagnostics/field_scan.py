@@ -7,7 +7,8 @@ quantities of each field on a case's collocation batch, no training. The sweep's
                      "dense_pde", "travelling_I", {"name": "n_strip", "width": 3}])
 
 The grid is the product of its lists, first key outermost; each grid point's values (plus `fixed`)
-are passed to the field factory of the FIELDS registry by keyword. One row per grid point: the grid
+are passed to the field factory of the FIELDS registry by keyword. `case_overrides` (key=value strings, e.g.
+["col_seed=101"]) are applied to the case config first. One row per grid point: the grid
 values, then the quantity columns in order.
 
 Quantities (a name, or a dict with `name`, its parameters and an optional `column`):
@@ -28,6 +29,7 @@ from omegaconf import OmegaConf
 
 from bpinn.data.peakon_field import peakon_field_case
 from bpinn.diagnostics.fields import FIELDS
+from bpinn.diagnostics.loss_compare import case_config
 from bpinn.diagnostics.loss_eval import (dense_grid_pde_loss, loss_terms_of_field,
                                          travelling_residual_integral)
 
@@ -69,9 +71,9 @@ def grid_points(grid):
     return [dict(zip(keys, values)) for values in itertools.product(*(grid[k] for k in keys))]
 
 
-def scan(case, field, grid, quantities, fixed=None, device="cpu"):
+def scan(case, field, grid, quantities, fixed=None, device="cpu", case_overrides=()):
     torch.set_default_dtype(torch.float64)
-    cfg = OmegaConf.load(REPO / "configs" / "case" / f"{case}.yaml")
+    cfg = case_config(case, case_overrides)
     batch = peakon_field_case(cfg, device)
     ctx = {"batch": batch,
            "x_min": batch["x_shift"] - batch["x_scale"], "x_max": batch["x_shift"] + batch["x_scale"],

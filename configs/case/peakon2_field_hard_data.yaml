@@ -12,6 +12,7 @@ n_eval: 201
 n_x: 400
 x_pad: 8.0
 n_f: 3000
+col_seed: 12345    # seed of the collocation-point generator
 n_ic: 400
 n_bc: 100
 n_h1: 4000

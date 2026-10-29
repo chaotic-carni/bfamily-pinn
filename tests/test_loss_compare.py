@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pandas as pd
 import pytest
 import torch
 from omegaconf import OmegaConf
@@ -73,3 +74,25 @@ def test_ic_weight_override_is_saved_and_used(tmp_path):
     final = json.loads((run_dir / "meta.json").read_text())["final"]
     expected = final["loss_ch_pde"] + 10 * final["loss_ch_ic"] + final["loss_ch_bc"]
     assert final["loss_total"] == pytest.approx(expected, rel=1e-12)
+
+
+def test_compare_case_overrides_change_the_points(float64, tmp_path):
+    from bpinn.data.peakon_field import peakon_field_case
+    from bpinn.diagnostics.loss_eval import loss_terms_of_field
+    from bpinn.losses.ch_field import model_field
+    from bpinn.sweep import execute
+    run = fake_run(tmp_path, "fam", "soft s0", "peakon1_field", 0)
+    step = {"type": "compare", "name": "c", "out": "c.csv", "case": "peakon1_field", "loss": "ch_field",
+            "groups": [{"label": "g", "family": "fam", "run_names": ["soft s0"]}],
+            "case_overrides": ["col_seed=101"], "device": "cpu"}
+    execute({}, step, tmp_path / "results", tmp_path)
+    row = pd.read_csv(tmp_path / "results" / "c.csv").iloc[0]
+    terms_cfg = OmegaConf.to_container(OmegaConf.load(REPO / "configs/loss/ch_field.yaml").terms)
+    from bpinn.analysis.runs import load_network
+    model = load_network(run, "cpu")
+    batch = peakon_field_case(case("peakon1_field", col_seed=101), "cpu")
+    expected = loss_terms_of_field(model_field(model, batch), batch, terms_cfg)
+    assert row.ch_pde == pytest.approx(expected["ch_pde"], rel=1e-13)
+    assert row.total == pytest.approx(expected["total"], rel=1e-13)
+    default = compare("cpu", "peakon1_field", "ch_field", [("g", "fam", ["soft s0"])], root=tmp_path).iloc[0]
+    assert default.ch_pde != row.ch_pde and default.ch_ic == pytest.approx(row.ch_ic, rel=1e-13)

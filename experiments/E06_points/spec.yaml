@@ -1,0 +1,548 @@
+# E06: the key conditions of E01-E05 on three new collocation point sets. Plan and thresholds: PLAN.md.
+# Run: python -m bpinn.sweep experiments/E06_points/spec.yaml --jobs 1
+# Point set j uses case.col_seed = 101, 202, 303 and network seed = j.
+name: E06
+title: E06 results
+common: [family=failure_study, model=field_mlp, optim=peakon, dtype=float64, device=cuda, eval_every=100]
+
+steps:
+  # all j=0 runs first, then j=1, then j=2; within each j the two long runs last
+  # point set j=0: case.col_seed=101, seed=0
+  - {type: run, matrix: [{j: 0, cs: 101}], run_name: "E06-p1-soft j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon1_field, loss=ch_field]}
+  - {type: run, matrix: [{j: 0, cs: 101}], run_name: "E06-p2-soft j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon2_field, loss=ch_field]}
+  - {type: run, matrix: [{j: 0, cs: 101}], run_name: "E06-p1-hard j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon1_field_hard, loss=ch_field_hard]}
+  - {type: run, matrix: [{j: 0, cs: 101}], run_name: "E06-p2-hard j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon2_field_hard, loss=ch_field_hard]}
+  - {type: run, matrix: [{j: 0, cs: 101}], run_name: "E06-p1-warm j{j}", init_from: {run_name: "E01-T2-soft s{j}"},
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon1_field, loss=ch_field]}
+  - {type: run, matrix: [{j: 0, cs: 101}], run_name: "E06-p2-warm j{j}", init_from: {run_name: "E03-T6-soft s{j}"},
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon2_field, loss=ch_field]}
+  - {type: run, matrix: [{j: 0, cs: 101}], run_name: "E06-p1-ic10 j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon1_field, loss=ch_field, "loss.terms.1.weight=10"]}
+  - {type: run, matrix: [{j: 0, cs: 101}], run_name: "E06-p1-ic100 j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon1_field, loss=ch_field, "loss.terms.1.weight=100"]}
+  - {type: run, matrix: [{j: 0, cs: 101}], run_name: "E06-p1-d8 j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon1_field, loss=ch_field, "model.depth=8"]}
+  - {type: run, matrix: [{j: 0, cs: 101}], run_name: "E06-p2-d8 j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon2_field, loss=ch_field, "model.depth=8"]}
+  - {type: run, matrix: [{j: 0, cs: 101}], run_name: "E06-p2-long j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon2_field, loss=ch_field, optim=peakon_long]}
+  - {type: run, matrix: [{j: 0, cs: 101}], run_name: "E06-p2-longwarm j{j}", init_from: {run_name: "E03-T6-soft s{j}"},
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon2_field, loss=ch_field, optim=peakon_long]}
+  # point set j=1: case.col_seed=202, seed=1
+  - {type: run, matrix: [{j: 1, cs: 202}], run_name: "E06-p1-soft j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon1_field, loss=ch_field]}
+  - {type: run, matrix: [{j: 1, cs: 202}], run_name: "E06-p2-soft j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon2_field, loss=ch_field]}
+  - {type: run, matrix: [{j: 1, cs: 202}], run_name: "E06-p1-hard j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon1_field_hard, loss=ch_field_hard]}
+  - {type: run, matrix: [{j: 1, cs: 202}], run_name: "E06-p2-hard j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon2_field_hard, loss=ch_field_hard]}
+  - {type: run, matrix: [{j: 1, cs: 202}], run_name: "E06-p1-warm j{j}", init_from: {run_name: "E01-T2-soft s{j}"},
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon1_field, loss=ch_field]}
+  - {type: run, matrix: [{j: 1, cs: 202}], run_name: "E06-p2-warm j{j}", init_from: {run_name: "E03-T6-soft s{j}"},
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon2_field, loss=ch_field]}
+  - {type: run, matrix: [{j: 1, cs: 202}], run_name: "E06-p1-ic10 j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon1_field, loss=ch_field, "loss.terms.1.weight=10"]}
+  - {type: run, matrix: [{j: 1, cs: 202}], run_name: "E06-p1-ic100 j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon1_field, loss=ch_field, "loss.terms.1.weight=100"]}
+  - {type: run, matrix: [{j: 1, cs: 202}], run_name: "E06-p1-d8 j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon1_field, loss=ch_field, "model.depth=8"]}
+  - {type: run, matrix: [{j: 1, cs: 202}], run_name: "E06-p2-d8 j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon2_field, loss=ch_field, "model.depth=8"]}
+  - {type: run, matrix: [{j: 1, cs: 202}], run_name: "E06-p2-long j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon2_field, loss=ch_field, optim=peakon_long]}
+  - {type: run, matrix: [{j: 1, cs: 202}], run_name: "E06-p2-longwarm j{j}", init_from: {run_name: "E03-T6-soft s{j}"},
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon2_field, loss=ch_field, optim=peakon_long]}
+  # point set j=2: case.col_seed=303, seed=2
+  - {type: run, matrix: [{j: 2, cs: 303}], run_name: "E06-p1-soft j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon1_field, loss=ch_field]}
+  - {type: run, matrix: [{j: 2, cs: 303}], run_name: "E06-p2-soft j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon2_field, loss=ch_field]}
+  - {type: run, matrix: [{j: 2, cs: 303}], run_name: "E06-p1-hard j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon1_field_hard, loss=ch_field_hard]}
+  - {type: run, matrix: [{j: 2, cs: 303}], run_name: "E06-p2-hard j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon2_field_hard, loss=ch_field_hard]}
+  - {type: run, matrix: [{j: 2, cs: 303}], run_name: "E06-p1-warm j{j}", init_from: {run_name: "E01-T2-soft s{j}"},
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon1_field, loss=ch_field]}
+  - {type: run, matrix: [{j: 2, cs: 303}], run_name: "E06-p2-warm j{j}", init_from: {run_name: "E03-T6-soft s{j}"},
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon2_field, loss=ch_field]}
+  - {type: run, matrix: [{j: 2, cs: 303}], run_name: "E06-p1-ic10 j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon1_field, loss=ch_field, "loss.terms.1.weight=10"]}
+  - {type: run, matrix: [{j: 2, cs: 303}], run_name: "E06-p1-ic100 j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon1_field, loss=ch_field, "loss.terms.1.weight=100"]}
+  - {type: run, matrix: [{j: 2, cs: 303}], run_name: "E06-p1-d8 j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon1_field, loss=ch_field, "model.depth=8"]}
+  - {type: run, matrix: [{j: 2, cs: 303}], run_name: "E06-p2-d8 j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon2_field, loss=ch_field, "model.depth=8"]}
+  - {type: run, matrix: [{j: 2, cs: 303}], run_name: "E06-p2-long j{j}",
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon2_field, loss=ch_field, optim=peakon_long]}
+  - {type: run, matrix: [{j: 2, cs: 303}], run_name: "E06-p2-longwarm j{j}", init_from: {run_name: "E03-T6-soft s{j}"},
+     overrides: ["seed={j}", "case.col_seed={cs}", case=peakon2_field, loss=ch_field, optim=peakon_long]}
+
+  # E01 T1 quantities on each new point set: ch_pde on the collocation points and n_strip
+  - type: scan
+    matrix: {cs: [101, 202, 303]}
+    name: "scan-c{cs}"
+    out: "scan_c{cs}.csv"
+    case: peakon1_field
+    case_overrides: ["col_seed={cs}"]
+    field: peakon_field
+    grid:
+      eps: [0.0, 0.1, 0.03]
+      c: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0,
+          1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0]
+    quantities:
+      - {name: loss_terms, terms: [ch_pde]}
+      - {name: n_strip, width: 3}
+
+  # near-true fits against the soft run trained on the same point set, soft loss on that point set
+  - type: compare
+    matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}]
+    name: "compare-p1-c{cs}"
+    out: "compare_p1_c{cs}.csv"
+    case: peakon1_field
+    case_overrides: ["col_seed={cs}"]
+    loss: ch_field
+    groups:
+      - {label: near-true, family: failure_study,
+         run_names: ["E01-T2-soft s0", "E01-T2-soft s1", "E01-T2-soft s2"]}
+      - {label: trained, family: failure_study, run_names: ["E06-p1-soft j{j}"]}
+  - type: compare
+    matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}]
+    name: "compare-p2-c{cs}"
+    out: "compare_p2_c{cs}.csv"
+    case: peakon2_field
+    case_overrides: ["col_seed={cs}"]
+    loss: ch_field
+    groups:
+      - {label: near-true, family: failure_study,
+         run_names: ["E03-T6-soft s0", "E03-T6-soft s1", "E03-T6-soft s2"]}
+      - {label: trained, family: failure_study, run_names: ["E06-p2-soft j{j}"]}
+
+  # one-peak soft-IC runs and the old baselines, each on its own case (own point set), 201 times
+  - type: measure
+    name: p1
+    out: p1.csv
+    long_out: p1_curves.csv
+    n_t: 201
+    select:
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p1-soft, family: failure_study,
+         run_names: ["E06-p1-soft j{j}"], columns: {label: "j{j}", col_seed: "{cs}", ic_w: 1, depth: 4}}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p1-warm, family: failure_study,
+         run_names: ["E06-p1-warm j{j}"], columns: {label: "j{j}", col_seed: "{cs}", ic_w: 1, depth: 4}}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p1-ic10, family: failure_study,
+         run_names: ["E06-p1-ic10 j{j}"], columns: {label: "j{j}", col_seed: "{cs}", ic_w: 10, depth: 4}}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p1-ic100, family: failure_study,
+         run_names: ["E06-p1-ic100 j{j}"], columns: {label: "j{j}", col_seed: "{cs}", ic_w: 100, depth: 4}}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p1-d8, family: failure_study,
+         run_names: ["E06-p1-d8 j{j}"], columns: {label: "j{j}", col_seed: "{cs}", ic_w: 1, depth: 8}}
+      - {matrix: {k: [0, 1, 2, 3, 4]}, group: old-p1, family: holden_raynaud,
+         run_names: ["peakon1_field s{k}"], columns: {label: "s{k}", col_seed: 12345, ic_w: 1, depth: 4}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field, total: true}
+      - {name: peak_trajectory, long: {q: q_hat, h: h_hat}}
+      - {name: reference_trajectory, long: {q: q_ref, h: h_ref}}
+      - {name: height_at, t: 0, columns: [h_0]}
+      - {name: position_at, t: T, columns: [q_T]}
+      - name: peak_position
+      - {name: conservation, long: true}
+      - {name: meta, keys: {wall_s: wall_s, start_rel_l2_u: init_eval.rel_l2_u, end_rel_l2_u: end_eval.rel_l2_u}}
+
+  # two-peak soft-IC runs and the old baselines, each on its own case, 401 times
+  - type: measure
+    name: p2
+    out: p2.csv
+    long_out: p2_curves.csv
+    n_t: 401
+    select:
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p2-soft, family: failure_study,
+         run_names: ["E06-p2-soft j{j}"], columns: {label: "j{j}", col_seed: "{cs}", depth: 4}}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p2-warm, family: failure_study,
+         run_names: ["E06-p2-warm j{j}"], columns: {label: "j{j}", col_seed: "{cs}", depth: 4}}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p2-d8, family: failure_study,
+         run_names: ["E06-p2-d8 j{j}"], columns: {label: "j{j}", col_seed: "{cs}", depth: 8}}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p2-long, family: failure_study,
+         run_names: ["E06-p2-long j{j}"], columns: {label: "j{j}", col_seed: "{cs}", depth: 4}}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p2-longwarm, family: failure_study,
+         run_names: ["E06-p2-longwarm j{j}"], columns: {label: "j{j}", col_seed: "{cs}", depth: 4}}
+      - {matrix: {k: [0, 1, 2, 3, 4]}, group: old-p2, family: holden_raynaud,
+         run_names: ["peakon2_field s{k}"], columns: {label: "s{k}", col_seed: 12345, depth: 4}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field, total: true}
+      - {name: peaks_trajectory, n_peaks: 2, min_height: 0.05, long: {q: "q{i}", h: "h{i}"}}
+      - {name: reference_trajectory, long: {q: "q{i}_ref", h: "h{i}_ref"}}
+      - {name: n_missing, t0: 1, t1: 7, times_column: n_times}
+      - name: peak_position
+      - {name: conservation, long: true}
+      - {name: meta, keys: {wall_s: wall_s, start_rel_l2_u: init_eval.rel_l2_u, end_rel_l2_u: end_eval.rel_l2_u}}
+
+  # hard-IC runs and the old hard baselines, each on its own case
+  - type: measure
+    name: p1-hard
+    out: p1_hard.csv
+    long_out: p1_hard_curves.csv
+    n_t: 201
+    select:
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p1-hard, family: failure_study,
+         run_names: ["E06-p1-hard j{j}"], columns: {label: "j{j}", col_seed: "{cs}"}}
+      - {matrix: {k: [0, 1, 2, 3, 4]}, group: old-p1-hard, family: holden_raynaud,
+         run_names: ["peakon1_field_hard s{k}"], columns: {label: "s{k}", col_seed: 12345}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field_hard, total: true}
+      - {name: peak_trajectory, long: {q: q_hat, h: h_hat}}
+      - {name: reference_trajectory, long: {q: q_ref, h: h_ref}}
+      - {name: height_at, t: 0, columns: [h_0]}
+      - {name: position_at, t: T, columns: [q_T]}
+      - name: peak_position
+      - {name: conservation, long: true}
+      - {name: meta, keys: {wall_s: wall_s, start_rel_l2_u: init_eval.rel_l2_u, end_rel_l2_u: end_eval.rel_l2_u}}
+  - type: measure
+    name: p2-hard
+    out: p2_hard.csv
+    long_out: p2_hard_curves.csv
+    n_t: 401
+    select:
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p2-hard, family: failure_study,
+         run_names: ["E06-p2-hard j{j}"], columns: {label: "j{j}", col_seed: "{cs}"}}
+      - {matrix: {k: [0, 1, 2, 3, 4]}, group: old-p2-hard, family: holden_raynaud,
+         run_names: ["peakon2_field_hard s{k}"], columns: {label: "s{k}", col_seed: 12345}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field_hard, total: true}
+      - {name: peaks_trajectory, n_peaks: 2, min_height: 0.05, long: {q: "q{i}", h: "h{i}"}}
+      - {name: reference_trajectory, long: {q: "q{i}_ref", h: "h{i}_ref"}}
+      - {name: n_missing, t0: 1, t1: 7, times_column: n_times}
+      - name: peak_position
+      - {name: conservation, long: true}
+      - {name: meta, keys: {wall_s: wall_s, start_rel_l2_u: init_eval.rel_l2_u, end_rel_l2_u: end_eval.rel_l2_u}}
+
+  # training curves (total loss) of every E06 run
+  - type: measure
+    name: train
+    out: train.csv
+    long_out: train_curves.csv
+    select:
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p1-soft, family: failure_study, run_names: ["E06-p1-soft j{j}"]}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p2-soft, family: failure_study, run_names: ["E06-p2-soft j{j}"]}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p1-hard, family: failure_study, run_names: ["E06-p1-hard j{j}"]}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p2-hard, family: failure_study, run_names: ["E06-p2-hard j{j}"]}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p1-warm, family: failure_study, run_names: ["E06-p1-warm j{j}"]}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p2-warm, family: failure_study, run_names: ["E06-p2-warm j{j}"]}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p1-ic10, family: failure_study, run_names: ["E06-p1-ic10 j{j}"]}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p1-ic100, family: failure_study, run_names: ["E06-p1-ic100 j{j}"]}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p1-d8, family: failure_study, run_names: ["E06-p1-d8 j{j}"]}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p2-d8, family: failure_study, run_names: ["E06-p2-d8 j{j}"]}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p2-long, family: failure_study, run_names: ["E06-p2-long j{j}"]}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p2-longwarm, family: failure_study, run_names: ["E06-p2-longwarm j{j}"]}
+    measures:
+      - {name: meta, keys: {wall_s: wall_s}}
+      - {name: training_curves, columns: [total], dropna: total}
+
+  - type: check
+    name: summary
+
+predictions:
+  - id: P12a
+    statement: "Exact-kink blindness holds on every point set. Scan `ch_pde` at $\\varepsilon=0$, all $c$, each point set, threshold: all $<10^{-10}$"
+    data:
+      concat:
+        - {csv: scan_c101.csv, assign: {col_seed: 101}}
+        - {csv: scan_c202.csv, assign: {col_seed: 202}}
+        - {csv: scan_c303.csv, assign: {col_seed: 303}}
+      query: "eps == 0"
+      sort: [col_seed, c]
+    expect_rows: 63
+    show: [col_seed, c, ch_pde]
+    formats: {c: .1f, ch_pde: .3e}
+    rule: {name: all_lt, column: ch_pde, threshold: 1.0e-10}
+
+  - id: P12b
+    statement: "The smoothed loss still sees the speed. Scan $\\arg\\min_c$ `ch_pde` at $\\varepsilon\\in\\{0.1,0.03\\}$, each point set, threshold: within $\\pm0.25$ of 1"
+    data:
+      concat:
+        - {csv: scan_c101.csv, assign: {col_seed: 101}}
+        - {csv: scan_c202.csv, assign: {col_seed: 202}}
+        - {csv: scan_c303.csv, assign: {col_seed: 303}}
+      query: "eps > 0"
+    expect_rows: 126
+    show: []
+    formats: {c: .1f, ch_pde: .3e, eps: g}
+    rule:
+      name: all_of
+      rules:
+        - {name: argmin_within, value: ch_pde, key: c, per: eps, interval: [0.75, 1.25], where: "col_seed == 101"}
+        - {name: argmin_within, value: ch_pde, key: c, per: eps, interval: [0.75, 1.25], where: "col_seed == 202"}
+        - {name: argmin_within, value: ch_pde, key: c, per: eps, interval: [0.75, 1.25], where: "col_seed == 303"}
+
+  - id: P12c
+    statement: "The loss prefers the trained answer over the near-true networks on every point set. Compare: mean `total` of near-true vs the E06 soft run on the same point set, p1 and p2, threshold: near-true $\\geq 100\\times$ trained, for every point set and both cases"
+    data:
+      concat:
+        - {csv: compare_p1_c101.csv, assign: {col_seed: 101, case: p1}}
+        - {csv: compare_p1_c202.csv, assign: {col_seed: 202, case: p1}}
+        - {csv: compare_p1_c303.csv, assign: {col_seed: 303, case: p1}}
+        - {csv: compare_p2_c101.csv, assign: {col_seed: 101, case: p2}}
+        - {csv: compare_p2_c202.csv, assign: {col_seed: 202, case: p2}}
+        - {csv: compare_p2_c303.csv, assign: {col_seed: 303, case: p2}}
+      sort: [case, col_seed]
+    expect_rows: 24
+    show: [case, col_seed, group, run_name, total, ch_pde, ch_ic, ch_bc, rel_l2_u]
+    formats: {total: .3e, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e, rel_l2_u: .4f}
+    rule:
+      name: all_of
+      rules:
+        - {name: mean_ratio_ge, column: total, k: 100,
+           a: 'case == "p1" and col_seed == 101 and group == "near-true"',
+           b: 'case == "p1" and col_seed == 101 and group == "trained"'}
+        - {name: mean_ratio_ge, column: total, k: 100,
+           a: 'case == "p1" and col_seed == 202 and group == "near-true"',
+           b: 'case == "p1" and col_seed == 202 and group == "trained"'}
+        - {name: mean_ratio_ge, column: total, k: 100,
+           a: 'case == "p1" and col_seed == 303 and group == "near-true"',
+           b: 'case == "p1" and col_seed == 303 and group == "trained"'}
+        - {name: mean_ratio_ge, column: total, k: 100,
+           a: 'case == "p2" and col_seed == 101 and group == "near-true"',
+           b: 'case == "p2" and col_seed == 101 and group == "trained"'}
+        - {name: mean_ratio_ge, column: total, k: 100,
+           a: 'case == "p2" and col_seed == 202 and group == "near-true"',
+           b: 'case == "p2" and col_seed == 202 and group == "trained"'}
+        - {name: mean_ratio_ge, column: total, k: 100,
+           a: 'case == "p2" and col_seed == 303 and group == "near-true"',
+           b: 'case == "p2" and col_seed == 303 and group == "trained"'}
+
+  - id: P12d
+    statement: "One-peak soft answer unchanged. `E06-p1-soft` $\\hat q(T)$ and $\\hat h(0)$, threshold: all inside the bands $\\hat q(T)\\in[4.73,4.88]$, $\\hat h(0)\\in[0.918,0.975]$"
+    data: {csv: p1.csv, query: 'group == "E06-p1-soft"'}
+    expect_rows: 3
+    show: [group, run_name, col_seed, q_T, h_0]
+    formats: {q_T: .4f, h_0: .4f}
+    rule:
+      name: all_of
+      rules:
+        - {name: all_gt, column: q_T, threshold: 4.73}
+        - {name: all_lt, column: q_T, threshold: 4.88}
+        - {name: all_gt, column: h_0, threshold: 0.918}
+        - {name: all_lt, column: h_0, threshold: 0.975}
+
+  - id: P12e
+    statement: "Two-peak soft answer unchanged. `E06-p2-soft` final `rel_l2_u` and `frac_missing` $=$ `n_missing` / `n_times` over $t\\in[1,7]$, threshold: all `rel_l2_u` $>0.5$ and `frac_missing` $>0.5$"
+    data:
+      csv: p2.csv
+      query: 'group == "E06-p2-soft"'
+      derive: {frac_missing: "n_missing / n_times"}
+    expect_rows: 3
+    show: [group, run_name, col_seed, rel_l2_u, n_missing, n_times, frac_missing]
+    formats: {rel_l2_u: .4f, frac_missing: .4f}
+    rule:
+      name: all_of
+      rules:
+        - {name: all_gt, column: rel_l2_u, threshold: 0.5}
+        - {name: all_gt, column: frac_missing, threshold: 0.5}
+
+  - id: P12f
+    statement: "Hard IC freezes the peaks on every point set. `E06-p*-hard` final `rel_l2_u` and global peak position at $T$ (`peak_pos_T`), threshold: all `rel_l2_u` $>1.0$ and $|$`peak_pos_T`$-0|<0.05$ (tallest initial peak at 0 in both cases)"
+    data:
+      concat:
+        - {csv: p1_hard.csv}
+        - {csv: p2_hard.csv}
+      query: 'group in ["E06-p1-hard", "E06-p2-hard"]'
+      derive: {dpos: "abs(peak_pos_T - 0)"}
+    expect_rows: 6
+    show: [group, run_name, col_seed, rel_l2_u, peak_pos_T, dpos]
+    formats: {rel_l2_u: .4f, peak_pos_T: .4f, dpos: .4f}
+    rule:
+      name: all_of
+      rules:
+        - {name: all_gt, column: rel_l2_u, threshold: 1.0}
+        - {name: all_lt, column: dpos, threshold: 0.05}
+
+  - id: P12g
+    statement: "One-peak warm start leaves the truth and lands in the band. `E06-p1-warm` start vs end `rel_l2_u` (`init_eval`, `end_eval`) and end $\\hat q(T)$, threshold: end $>2\\times$ start and $\\hat q(T)\\in[4.73,4.88]$, all 3"
+    data:
+      csv: p1.csv
+      query: 'group == "E06-p1-warm"'
+      derive: {end_over_start: "end_rel_l2_u / start_rel_l2_u"}
+    expect_rows: 3
+    show: [group, run_name, col_seed, start_rel_l2_u, end_rel_l2_u, end_over_start, q_T]
+    formats: {start_rel_l2_u: .4f, end_rel_l2_u: .4f, end_over_start: .3f, q_T: .4f}
+    rule:
+      name: all_of
+      rules:
+        - {name: all_gt, column: end_over_start, threshold: 2}
+        - {name: all_gt, column: q_T, threshold: 4.73}
+        - {name: all_lt, column: q_T, threshold: 4.88}
+
+  - id: P12h
+    statement: "Two-peak warm start leaves the truth. `E06-p2-warm` start vs end `rel_l2_u` (`init_eval`, `end_eval`), threshold: end $>2\\times$ start, all 3"
+    data:
+      csv: p2.csv
+      query: 'group == "E06-p2-warm"'
+      derive: {end_over_start: "end_rel_l2_u / start_rel_l2_u"}
+    expect_rows: 3
+    show: [group, run_name, col_seed, start_rel_l2_u, end_rel_l2_u, end_over_start]
+    formats: {start_rel_l2_u: .4f, end_rel_l2_u: .4f, end_over_start: .3f}
+    rule: {name: all_gt, column: end_over_start, threshold: 2}
+
+  - id: P12i
+    statement: "IC weight raises the starting height. `E06-p1-soft`, `-ic10`, `-ic100` mean $\\hat h(0)$, threshold: strictly increasing over weights 1 → 10 → 100"
+    data: {csv: p1.csv, query: 'group in ["E06-p1-soft", "E06-p1-ic10", "E06-p1-ic100"]'}
+    expect_rows: 9
+    show: [group, run_name, col_seed, ic_w, h_0]
+    formats: {h_0: .4f, ic_w: g}
+    rule: {name: monotone, column: h_0, key: ic_w, direction: increasing, average: true}
+
+  - id: P12j
+    statement: "Depth 8 starts sharper than depth 4 on one peak. Mean $\\hat h(0)$: `E06-p1-d8` vs `E06-p1-soft`, threshold: d8 mean $>$ soft mean"
+    data:
+      csv: p1.csv
+      query: 'group in ["E06-p1-soft", "E06-p1-d8"]'
+      assign: {all: 1}
+      groupby: all
+      agg: {n: [count, h_0], mean_h0_d8: [mean, h_0, 'group == "E06-p1-d8"'],
+            mean_h0_soft: [mean, h_0, 'group == "E06-p1-soft"']}
+      post: {diff: "mean_h0_d8 - mean_h0_soft"}
+    expect_rows: 1
+    show: [n, mean_h0_d8, mean_h0_soft, diff]
+    formats: {mean_h0_d8: .4f, mean_h0_soft: .4f, diff: .4f}
+    rule: {name: all_gt, column: diff, threshold: 0}
+
+  - id: P12k
+    statement: "Depth 8 and longer training do not fix two peaks. `E06-p2-d8`, `E06-p2-long` final `rel_l2_u`, threshold: all $>0.5$"
+    data: {csv: p2.csv, query: 'group in ["E06-p2-d8", "E06-p2-long"]'}
+    expect_rows: 6
+    show: [group, run_name, col_seed, rel_l2_u]
+    formats: {rel_l2_u: .4f}
+    rule: {name: all_gt, column: rel_l2_u, threshold: 0.5}
+
+  - id: P12l
+    statement: "Longer training lowers the two-peak loss. Mean final `total` under `ch_field`: `E06-p2-long` vs `E06-p2-soft`, threshold: soft mean $\\geq$ long mean"
+    data: {csv: p2.csv, query: 'group in ["E06-p2-soft", "E06-p2-long"]'}
+    expect_rows: 6
+    show: [group, run_name, col_seed, total, ch_pde, ch_ic, ch_bc]
+    formats: {total: .3e, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e}
+    rule: {name: mean_ratio_ge, column: total, a: 'group == "E06-p2-soft"', b: 'group == "E06-p2-long"', k: 1}
+
+tables:
+  - title: "one peak, soft IC (each run on its own case and point set, 201 times), one row per run"
+    data: {csv: p1.csv}
+    columns: [group, run_name, col_seed, ic_w, depth, rel_l2_u, h1_rel_max, total, ch_pde, ch_ic, ch_bc, h_0, q_T,
+              peak_pos_T, start_rel_l2_u, end_rel_l2_u, E0_rel, E_drift, M_drift, wall_s]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, total: .3e, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e, h_0: .4f,
+              q_T: .4f, peak_pos_T: .4f, start_rel_l2_u: .4f, end_rel_l2_u: .4f, E0_rel: .4f,
+              E_drift: .4f, M_drift: .4f, wall_s: .0f}
+  - title: "two peaks, soft IC (each run on its own case and point set, 401 times), one row per run; includes E06-p2-longwarm"
+    data: {csv: p2.csv}
+    columns: [group, run_name, col_seed, depth, rel_l2_u, h1_rel_max, total, ch_pde, ch_ic, ch_bc, n_missing, n_times,
+              peak_pos_T, start_rel_l2_u, end_rel_l2_u, E0_rel, E_drift, M_drift, wall_s]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, total: .3e, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e,
+              peak_pos_T: .4f, start_rel_l2_u: .4f, end_rel_l2_u: .4f, E0_rel: .4f, E_drift: .4f,
+              M_drift: .4f, wall_s: .0f}
+  - title: "one peak, hard IC (201 times), one row per run"
+    data: {csv: p1_hard.csv}
+    columns: [group, run_name, col_seed, rel_l2_u, h1_rel_max, total, ch_pde, ch_bc, h_0, q_T, peak_pos_T,
+              E0_rel, E_drift, M_drift, wall_s]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, total: .3e, ch_pde: .3e, ch_bc: .3e, h_0: .4f, q_T: .4f,
+              peak_pos_T: .4f, E0_rel: .4f, E_drift: .4f, M_drift: .4f, wall_s: .0f}
+  - title: "two peaks, hard IC (401 times), one row per run"
+    data: {csv: p2_hard.csv}
+    columns: [group, run_name, col_seed, rel_l2_u, h1_rel_max, total, ch_pde, ch_bc, n_missing, n_times, peak_pos_T,
+              E0_rel, E_drift, M_drift, wall_s]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, total: .3e, ch_pde: .3e, ch_bc: .3e, peak_pos_T: .4f,
+              E0_rel: .4f, E_drift: .4f, M_drift: .4f, wall_s: .0f}
+  - title: "E06-p2-longwarm (no prediction), one row per run"
+    data: {csv: p2.csv, query: 'group == "E06-p2-longwarm"'}
+    columns: [run_name, col_seed, start_rel_l2_u, end_rel_l2_u, rel_l2_u, total, ch_pde, ch_ic, ch_bc,
+              n_missing, n_times, wall_s]
+    formats: {start_rel_l2_u: .4f, end_rel_l2_u: .4f, rel_l2_u: .4f, total: .3e, ch_pde: .3e, ch_ic: .3e,
+              ch_bc: .3e, wall_s: .0f}
+  - title: "scans: ch_pde and n_strip per point set"
+    data:
+      concat:
+          - {csv: scan_c101.csv, assign: {col_seed: 101}}
+          - {csv: scan_c202.csv, assign: {col_seed: 202}}
+          - {csv: scan_c303.csv, assign: {col_seed: 303}}
+      sort: [col_seed, eps, c]
+    columns: [col_seed, eps, c, ch_pde, n_strip]
+    formats: {eps: g, c: .1f, ch_pde: .3e}
+
+plots:
+  - out: p1_trajectories.png
+    data: {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [q_hat, h_hat]
+    y_panels: true
+    group: run_name
+    ref: {q_hat: q_ref, h_hat: h_ref}
+  - out: p1_hard_trajectories.png
+    data: {csv: p1_hard_curves.csv, merge: {csv: p1_hard.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [q_hat, h_hat]
+    y_panels: true
+    group: run_name
+    ref: {q_hat: q_ref, h_hat: h_ref}
+  - out: p2_positions.png
+    data: {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [q1, q2]
+    panels: group
+    group: run_name
+    ref: {q1: q1_ref, q2: q2_ref}
+  - out: p2_heights.png
+    data: {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [h1, h2]
+    panels: group
+    group: run_name
+    ref: {h1: h1_ref, h2: h2_ref}
+  - out: p2_hard_positions.png
+    data: {csv: p2_hard_curves.csv, merge: {csv: p2_hard.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [q1, q2]
+    panels: group
+    group: run_name
+    ref: {q1: q1_ref, q2: q2_ref}
+  - out: p2_hard_heights.png
+    data: {csv: p2_hard_curves.csv, merge: {csv: p2_hard.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [h1, h2]
+    panels: group
+    group: run_name
+    ref: {h1: h1_ref, h2: h2_ref}
+  - out: p1_energy.png
+    data: {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: p2_energy.png
+    data: {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: p1_hard_energy.png
+    data: {csv: p1_hard_curves.csv, merge: {csv: p1_hard.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: p2_hard_energy.png
+    data: {csv: p2_hard_curves.csv, merge: {csv: p2_hard.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: train_curves.png
+    data: {csv: train_curves.csv, merge: {csv: train.csv, by: run_name, columns: [group]}}
+    x: step
+    y: total
+    panels: group
+    group: run_name
+    logy: true

@@ -123,13 +123,13 @@ def execute(spec, step, results, runs_root):
     if kind == "scan":
         from bpinn.diagnostics.field_scan import scan
         df = scan(step["case"], step["field"], step["grid"], step["quantities"],
-                  step.get("fixed"), step.get("device", "cpu"))
+                  step.get("fixed"), step.get("device", "cpu"), step.get("case_overrides", ()))
         df.to_csv(results / step["out"], index=False)
     elif kind == "compare":
         from bpinn.diagnostics.loss_compare import compare
         groups = [(g["label"], g["family"], g["run_names"]) for g in step["groups"]]
         df = compare(torch.device(default_device(step)), step["case"], step["loss"], groups,
-                     step.get("u_at_T", []), runs_root)
+                     step.get("u_at_T", []), runs_root, step.get("case_overrides", ()))
         df.to_csv(results / step["out"], index=False)
     elif kind == "measure":
         from bpinn.analysis.measure import measure

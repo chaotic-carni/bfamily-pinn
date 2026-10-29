@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pandas as pd
 import pytest
 import torch
 from omegaconf import OmegaConf
@@ -44,3 +45,22 @@ def test_scan_matches_direct_evaluation(float64):
     x_f, t_f = batch["x_f"].detach(), batch["t_f"].detach()
     assert row.n_strip == int(((x_f - t_f).abs() < 0.9).sum())
     assert df.n_strip.iloc[:2].isna().all()
+
+
+def test_scan_case_overrides_change_the_points(float64, tmp_path):
+    from bpinn.sweep import execute
+    quantities = [{"name": "loss_terms", "terms": ["ch_pde"]}, {"name": "n_strip", "width": 3}]
+    grid = {"eps": [0.1], "c": [0.5, 1.0]}
+    step = {"type": "scan", "name": "s", "out": "s.csv", "case": "peakon1_field", "field": "peakon_field",
+            "grid": grid, "quantities": quantities, "case_overrides": ["col_seed=101"]}
+    execute({}, step, tmp_path, tmp_path)
+    df = pd.read_csv(tmp_path / "s.csv")
+    cfg = OmegaConf.load(REPO / "configs/case/peakon1_field.yaml")
+    cfg.col_seed = 101
+    batch = peakon_field_case(cfg, "cpu")
+    terms = loss_terms_of_field(peakon_field(1.0, 0.1), batch, [{"name": "ch_pde", "weight": 1.0}])
+    assert df.ch_pde.iloc[1] == pytest.approx(terms["ch_pde"], rel=1e-15)
+    x_f, t_f = batch["x_f"].detach(), batch["t_f"].detach()
+    assert df.n_strip.iloc[1] == int(((x_f - t_f).abs() < 0.3).sum())
+    default = scan("peakon1_field", "peakon_field", grid, quantities)
+    assert (df.ch_pde.values != default.ch_pde.values).all()

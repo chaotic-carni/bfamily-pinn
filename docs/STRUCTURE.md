@@ -27,7 +27,7 @@ bfamily-pinn/
 │   │   ├── registry.py           CASES, EVALUATORS, TRACKERS
 │   │   ├── toy.py                toy ODE case
 │   │   ├── peakons.py            ODE-PINN peakon case and evaluator
-│   │   └── peakon_field.py       field-PINN peakon case (optional n_data points), evaluator (chunked network pass), tracker
+│   │   └── peakon_field.py       field-PINN peakon case (optional n_data points, col_seed), evaluator (chunked network pass), tracker
 │   ├── diagnostics/              measurements of given fields or saved networks, no training
 │   │   ├── fields.py             analytic fields (FIELDS registry): smoothed travelling peakon, Gaussian control, peakon sum
 │   │   ├── field_scan.py         loss terms and related quantities of a field family over a parameter grid
@@ -61,7 +61,9 @@ bfamily-pinn/
 │   │   └── results/              CSVs, figures, STATUS.md, RESULTS.md (tracked)
 │   ├── E02_ch_peakon_ic/         hard-IC collapse and the IC-weight trade-off (same layout as E01)
 │   ├── E03_ch_peakon2/           the same questions on two interacting peaks (same layout as E01)
-│   └── E04_long_wide/            longer training and wider networks on one and two peaks (same layout as E01)
+│   ├── E04_long_wide/            longer training and wider networks on one and two peaks (same layout as E01)
+│   ├── E05_depth/                network depth 2 and 8 on one and two peaks (same layout as E01)
+│   └── E06_points/               key conditions of E01–E05 retrained on three new collocation point sets (same layout as E01)
 ├── reports/holden_raynaud/       summary tables and figures of the holden_raynaud family
 ├── tests/                        pytest suite (section 10)
 └── docs/STRUCTURE.md             this document
@@ -218,6 +220,8 @@ Training never needs to know which model, case or loss it is running.
 
 **Supervised data points (`n_data`).** Case key of `peakon_field`, default `0` (batch unchanged). If $> 0$, the batch gets `x_d`, `t_d`, `u_d`: `n_data` points uniform in the space-time box (own generator, seed 54321) with $u$ from the RK reference wave. The loss term `field_data` is the mean squared error against them.
 
+**Collocation seed (`col_seed`).** Case key of `peakon_field`, default `12345` (the seed the points were always drawn with, so every existing batch is unchanged; a saved config without the key gets the same default). It seeds the generator of the `n_f` collocation points `x_f`, `t_f` only; the data points (seed 54321), the IC and BC points and the model seed are untouched. Everything that rebuilds the batch from a case config (tracker, evaluator, measurements, scans, comparisons) uses it. Example: `case.col_seed=101`.
+
 ---
 
 ## 7. What every run saves
@@ -349,8 +353,8 @@ and check on it with `cat experiments/<name>/results/STATUS.md` or `tail -n 30 e
 | type | does | keys |
 |---|---|---|
 | `run` | one training run | `run_name`, `overrides` (Hydra, after `common`), optional `init_from: {run_name, family}`, `note` |
-| `scan` | `diagnostics/field_scan.py`: a `FIELDS` family over a grid | `name`, `out`, `case`, `field`, `grid`, `quantities` (`loss_terms`, `dense_pde`, `travelling_I`, `n_strip`), `fixed`, `device` (default cpu) |
-| `compare` | `diagnostics/loss_compare.py` | `name`, `out`, `case`, `loss`, `groups: [{label, family, run_names}]`, `u_at_T` |
+| `scan` | `diagnostics/field_scan.py`: a `FIELDS` family over a grid | `name`, `out`, `case`, `field`, `grid`, `quantities` (`loss_terms`, `dense_pde`, `travelling_I`, `n_strip`), `fixed`, `device` (default cpu), `case_overrides` |
+| `compare` | `diagnostics/loss_compare.py` | `name`, `out`, `case`, `loss`, `groups: [{label, family, run_names}]`, `u_at_T`, `case_overrides` |
 | `measure` | `analysis/measure.py` | `name`, `out`, `long_out`, `select`, `measures`, `n_t` (time grid on $[0,T]$, default 201), `case` (`own` or a case name), `sort_by` |
 | `check` | `analysis/check.py`: `predictions`, `tables` and `plots` → `RESULTS.md` | `name` |
 
@@ -628,6 +632,12 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 ---
 
 ## Changelog
+
+**2026-10-29: E06: collocation seed, case overrides for compare/scan, spec and plan**
+- Case key `col_seed` of `peakon_field` (`bpinn/data/peakon_field.py`): seed of the collocation-point generator, default 12345 (batches unchanged). Added to the eight `configs/case/peakon*_field*.yaml` so `case.col_seed=<n>` works as an override.
+- `scan` and `compare` steps get `case_overrides`: Hydra-style `key=value` strings merged into the loaded case config (`loss_compare.case_config`), e.g. `[col_seed=101]`.
+- Tests: default `col_seed` gives the old batch, another `col_seed` changes only `x_f`, `t_f` (`test_diagnostics.py`); `case_overrides` of a scan (`test_field_scan.py`) and of a comparison (`test_loss_compare.py`) through the sweep's `execute`.
+- `experiments/E06_points/`: `PLAN.md` and `spec.yaml`.
 
 **2026-10-28: Evaluator: chunked evaluation to bound GPU memory**
 - `peakon_field_eval` (`bpinn/data/peakon_field.py`) runs the network on its $L^2$ and $H^1$ grids in chunks of at most `EVAL_CHUNK = 50000` points, with autograd per chunk. Same points, same formulas, same outputs. Before, the $H^1$ grid ($201\times4000$ points for peakon2) went through in one pass, and a width-256 run peaked at 5953 of 6144 MiB.

@@ -48,7 +48,8 @@ def peakon_field_case(case_cfg, device):
     def tensor(a):
         return torch.as_tensor(a, dtype=dtype, device=device).reshape(-1, 1)
 
-    gen = torch.Generator().manual_seed(12345)  # fixed points, independent of the model seed
+    # collocation points: own generator (case key col_seed, default 12345), independent of the model seed
+    gen = torch.Generator().manual_seed(int(case_cfg.get("col_seed", 12345)))
     x_f = x_min + (x_max - x_min) * torch.rand(case_cfg.n_f, 1, generator=gen, dtype=dtype)
     t_f = case_cfg.t_max * torch.rand(case_cfg.n_f, 1, generator=gen, dtype=dtype)
     x_ic = torch.linspace(x_min, x_max, case_cfg.n_ic, dtype=dtype).reshape(-1, 1)

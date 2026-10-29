@@ -25,6 +25,12 @@ from bpinn.losses.ch_field import model_field
 REPO = Path(__file__).resolve().parent.parent.parent
 
 
+def case_config(case, overrides=()):
+    """configs/case/<case>.yaml with Hydra-style key=value overrides (e.g. "col_seed=101") applied."""
+    cfg = OmegaConf.load(REPO / "configs" / "case" / f"{case}.yaml")
+    return OmegaConf.merge(cfg, OmegaConf.from_dotlist(list(overrides))) if overrides else cfg
+
+
 def repo_relative(run):
     """Run folder as text, relative to the repo when it lies inside it."""
     run = Path(run)
@@ -42,10 +48,11 @@ def u_at_time(model, batch, xs, t, name="u_{x:g}_T"):
     return {name.format(x=v): u[i].item() for i, v in enumerate(float(v) for v in xs)}
 
 
-def compare(device, case, loss, groups, u_at_T=(), root=RUNS_ROOT):
-    """One row per network, see the module docstring. groups: list of (label, family, run_names)."""
+def compare(device, case, loss, groups, u_at_T=(), root=RUNS_ROOT, case_overrides=()):
+    """One row per network, see the module docstring. groups: list of (label, family, run_names);
+    case_overrides: key=value strings applied to the case config (e.g. "col_seed=101")."""
     torch.set_default_dtype(torch.float64)
-    cfg = OmegaConf.load(REPO / "configs" / "case" / f"{case}.yaml")
+    cfg = case_config(case, case_overrides)
     terms_cfg = OmegaConf.to_container(OmegaConf.load(REPO / "configs" / "loss" / f"{loss}.yaml").terms)
     hard = bool(cfg.get("hard_ic", False))
     batch = peakon_field_case(cfg, device)

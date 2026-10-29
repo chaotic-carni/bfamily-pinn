@@ -257,3 +257,28 @@ def test_git_dirty_ignores_only_experiment_results(tmp_path, monkeypatch):
         else:
             path.write_text(old)
         assert git_info()["git_dirty"] is False
+
+
+# collocation seed (case key col_seed)
+@pytest.mark.parametrize("name", ["peakon1_field", "peakon2_field_hard_data"])
+def test_col_seed_default_is_the_old_batch(float64, name):
+    cfg = case(name)
+    assert cfg.col_seed == 12345
+    without = OmegaConf.create({k: v for k, v in OmegaConf.to_container(cfg).items() if k != "col_seed"})
+    old, new = peakon_field_case(without, "cpu"), peakon_field_case(cfg, "cpu")
+    assert set(old) == set(new)
+    for key, value in old.items():
+        assert torch.equal(value, new[key]) if torch.is_tensor(value) else value == new[key]
+
+
+@pytest.mark.parametrize("name", ["peakon1_field", "peakon2_field_hard_data"])
+def test_col_seed_changes_only_the_collocation_points(float64, name):
+    base, other = peakon_field_case(case(name), "cpu"), peakon_field_case(case(name, col_seed=101), "cpu")
+    assert set(base) == set(other)
+    for key, value in base.items():
+        if key in ("x_f", "t_f"):
+            assert value.shape == other[key].shape and not torch.equal(value, other[key])
+        elif torch.is_tensor(value):
+            assert torch.equal(value, other[key]), key
+        else:
+            assert value == other[key], key
