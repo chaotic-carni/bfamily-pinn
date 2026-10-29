@@ -1,0 +1,15 @@
+group,run_name,run,wall_s
+E04-L-base,E04-L-base s0,runs/failure_study/2026-10-28_14-26-48_mlp_peakon2_s0,1688.9533568189945
+E04-L-base,E04-L-base s1,runs/failure_study/2026-10-28_17-50-45_mlp_peakon2_s1,5757.974959003001
+E04-L-base,E04-L-base s2,runs/failure_study/2026-10-28_21-46-57_mlp_peakon2_s2,5801.430817409
+baseline-p2,peakon2_field s0,runs/holden_raynaud/2026-09-26_13-45-30_mlp_peakon2_s0,1040.390512764
+baseline-p2,peakon2_field s1,runs/holden_raynaud/2026-09-26_14-02-57_mlp_peakon2_s1,1040.404083332
+baseline-p2,peakon2_field s2,runs/holden_raynaud/2026-09-26_14-20-25_mlp_peakon2_s2,1039.1924658060002
+baseline-p2,peakon2_field s3,runs/holden_raynaud/2026-09-26_14-37-52_mlp_peakon2_s3,1060.1456497870004
+baseline-p2,peakon2_field s4,runs/holden_raynaud/2026-09-26_14-55-41_mlp_peakon2_s4,1017.2468106030001
+E04-L-warm,E04-L-warm s0,runs/failure_study/2026-10-28_15-19-30_mlp_peakon2_s0,5755.073696799001
+E04-L-warm,E04-L-warm s1,runs/failure_study/2026-10-28_18-56-27_mlp_peakon2_s1,5309.445111380002
+E04-L-warm,E04-L-warm s2,runs/failure_study/2026-10-28_23-23-54_mlp_peakon2_s2,5628.351578149002
+T7,E03-T7-soft s0,runs/failure_study/2026-10-27_13-49-17_mlp_peakon2_s0,533.2986294719994
+T7,E03-T7-soft s1,runs/failure_study/2026-10-27_13-58-18_mlp_peakon2_s1,628.795702637999
+T7,E03-T7-soft s2,runs/failure_study/2026-10-27_14-08-54_mlp_peakon2_s2,519.1858085490021
