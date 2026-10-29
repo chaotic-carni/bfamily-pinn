@@ -1,0 +1,21 @@
+# peakon1_field_hard.yaml with the nonlocal-loss grid (term ch_nonlocal): nl_nt times, nl_nx x points. Same id.
+name: peakon_field
+id: peakon1
+n_peakons: 1
+q0: [0.0]
+p0: [1.0]
+b: 2.0
+period: null
+t_max: 5.0
+n_col: 128
+n_eval: 201
+n_x: 400
+x_pad: 8.0
+n_f: 3000
+col_seed: 12345    # seed of the collocation-point generator
+n_ic: 400
+n_bc: 100
+n_h1: 4000
+hard_ic: true
+nl_nt: 64          # times of the nonlocal term (seed col_seed + 1)
+nl_nx: 1201        # uniform x grid of the nonlocal term over the training domain

@@ -1,0 +1,400 @@
+# E07: the first-order (nonlocal) Camassa-Holm loss ch_nonlocal. Plan and thresholds: PLAN.md.
+# Run: python -m bpinn.sweep experiments/E07_nonlocal/spec.yaml --jobs 1
+name: E07
+title: E07 results
+common: [family=failure_study, model=field_mlp, optim=peakon, dtype=float64, device=cuda, eval_every=100]
+
+steps:
+  # all seed-0 runs, then seed 1, then seed 2
+  - {type: run, matrix: {k: [0]}, run_name: "E07-p1-soft s{k}",
+     overrides: ["seed={k}", case=peakon1_field_nl, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [0]}, run_name: "E07-p2-soft s{k}",
+     overrides: ["seed={k}", case=peakon2_field_nl, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [0]}, run_name: "E07-p1-hard s{k}",
+     overrides: ["seed={k}", case=peakon1_field_nl_hard, loss=ch_nonlocal_hard]}
+  - {type: run, matrix: {k: [0]}, run_name: "E07-p2-hard s{k}",
+     overrides: ["seed={k}", case=peakon2_field_nl_hard, loss=ch_nonlocal_hard]}
+  - {type: run, matrix: {k: [1]}, run_name: "E07-p1-soft s{k}",
+     overrides: ["seed={k}", case=peakon1_field_nl, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [1]}, run_name: "E07-p2-soft s{k}",
+     overrides: ["seed={k}", case=peakon2_field_nl, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [1]}, run_name: "E07-p1-hard s{k}",
+     overrides: ["seed={k}", case=peakon1_field_nl_hard, loss=ch_nonlocal_hard]}
+  - {type: run, matrix: {k: [1]}, run_name: "E07-p2-hard s{k}",
+     overrides: ["seed={k}", case=peakon2_field_nl_hard, loss=ch_nonlocal_hard]}
+  - {type: run, matrix: {k: [2]}, run_name: "E07-p1-soft s{k}",
+     overrides: ["seed={k}", case=peakon1_field_nl, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [2]}, run_name: "E07-p2-soft s{k}",
+     overrides: ["seed={k}", case=peakon2_field_nl, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [2]}, run_name: "E07-p1-hard s{k}",
+     overrides: ["seed={k}", case=peakon1_field_nl_hard, loss=ch_nonlocal_hard]}
+  - {type: run, matrix: {k: [2]}, run_name: "E07-p2-hard s{k}",
+     overrides: ["seed={k}", case=peakon2_field_nl_hard, loss=ch_nonlocal_hard]}
+
+  # no training: the nonlocal loss of saved networks (the _nl cases have the same collocation points)
+  - type: compare
+    name: soft-p1
+    out: soft_p1.csv
+    case: peakon1_field_nl
+    loss: ch_nonlocal
+    groups:
+      - {label: near-true, family: failure_study,
+         run_names: ["E01-T2-soft s0", "E01-T2-soft s1", "E01-T2-soft s2"]}
+      - {label: baseline, family: holden_raynaud,
+         run_names: ["peakon1_field s0", "peakon1_field s1", "peakon1_field s2", "peakon1_field s3", "peakon1_field s4"]}
+
+  - type: compare
+    name: soft-p2
+    out: soft_p2.csv
+    case: peakon2_field_nl
+    loss: ch_nonlocal
+    groups:
+      - {label: near-true, family: failure_study,
+         run_names: ["E03-T6-soft s0", "E03-T6-soft s1", "E03-T6-soft s2"]}
+      - {label: baseline, family: holden_raynaud,
+         run_names: ["peakon2_field s0", "peakon2_field s1", "peakon2_field s2", "peakon2_field s3", "peakon2_field s4"]}
+
+  - type: compare
+    name: hard-p1
+    out: hard_p1.csv
+    case: peakon1_field_nl_hard
+    loss: ch_nonlocal_hard
+    groups:
+      - {label: near-true, family: failure_study,
+         run_names: ["E01-T2-hard s0", "E01-T2-hard s1", "E01-T2-hard s2"]}
+      - {label: frozen, family: holden_raynaud,
+         run_names: ["peakon1_field_hard s0", "peakon1_field_hard s1", "peakon1_field_hard s2", "peakon1_field_hard s3", "peakon1_field_hard s4"]}
+
+  - type: compare
+    name: hard-p2
+    out: hard_p2.csv
+    case: peakon2_field_nl_hard
+    loss: ch_nonlocal_hard
+    groups:
+      - {label: near-true, family: failure_study,
+         run_names: ["E03-T6-hard s0", "E03-T6-hard s1", "E03-T6-hard s2"]}
+      - {label: frozen, family: holden_raynaud,
+         run_names: ["peakon2_field_hard s0", "peakon2_field_hard s1", "peakon2_field_hard s2", "peakon2_field_hard s3", "peakon2_field_hard s4"]}
+
+  # E07 runs next to the strong-form baselines, all on the _nl case (same points as the baselines'
+  # own case, plus the nonlocal grid): strong loss terms with total, and ch_nonlocal
+  - type: measure
+    name: p1
+    out: p1.csv
+    long_out: p1_curves.csv
+    n_t: 201
+    case: peakon1_field_nl
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E07-p1-soft, family: failure_study,
+         run_names: ["E07-p1-soft s{k}"], columns: {label: "s{k}", loss_form: nonlocal}}
+      - {matrix: {k: [0, 1, 2, 3, 4]}, group: old-p1, family: holden_raynaud,
+         run_names: ["peakon1_field s{k}"], columns: {label: "s{k}", loss_form: strong}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field, total: true}
+      - {name: loss_terms, terms: [ch_nonlocal]}
+      - {name: peak_trajectory, long: {q: q_hat, h: h_hat}}
+      - {name: reference_trajectory, long: {q: q_ref, h: h_ref}}
+      - {name: height_at, t: 0, columns: [h_0]}
+      - {name: position_at, t: T, columns: [q_T]}
+      - name: peak_position
+      - {name: conservation, long: true}
+      - {name: meta, keys: {wall_s: wall_s}}
+
+  - type: measure
+    name: p2
+    out: p2.csv
+    long_out: p2_curves.csv
+    n_t: 401
+    case: peakon2_field_nl
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E07-p2-soft, family: failure_study,
+         run_names: ["E07-p2-soft s{k}"], columns: {label: "s{k}", loss_form: nonlocal}}
+      - {matrix: {k: [0, 1, 2, 3, 4]}, group: old-p2, family: holden_raynaud,
+         run_names: ["peakon2_field s{k}"], columns: {label: "s{k}", loss_form: strong}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field, total: true}
+      - {name: loss_terms, terms: [ch_nonlocal]}
+      - {name: peaks_trajectory, n_peaks: 2, min_height: 0.05, long: {q: "q{i}", h: "h{i}"}}
+      - {name: reference_trajectory, long: {q: "q{i}_ref", h: "h{i}_ref"}}
+      - {name: n_missing, t0: 1, t1: 7, times_column: n_times}
+      - name: peak_position
+      - {name: conservation, long: true}
+      - {name: meta, keys: {wall_s: wall_s}}
+
+  - type: measure
+    name: p1-hard
+    out: p1_hard.csv
+    long_out: p1_hard_curves.csv
+    n_t: 201
+    case: peakon1_field_nl_hard
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E07-p1-hard, family: failure_study,
+         run_names: ["E07-p1-hard s{k}"], columns: {label: "s{k}", loss_form: nonlocal}}
+      - {matrix: {k: [0, 1, 2, 3, 4]}, group: old-p1-hard, family: holden_raynaud,
+         run_names: ["peakon1_field_hard s{k}"], columns: {label: "s{k}", loss_form: strong}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field_hard, total: true}
+      - {name: loss_terms, terms: [ch_nonlocal]}
+      - {name: peak_trajectory, long: {q: q_hat, h: h_hat}}
+      - {name: reference_trajectory, long: {q: q_ref, h: h_ref}}
+      - {name: height_at, t: 0, columns: [h_0]}
+      - {name: position_at, t: T, columns: [q_T]}
+      - name: peak_position
+      - {name: conservation, long: true}
+      - {name: meta, keys: {wall_s: wall_s}}
+
+  - type: measure
+    name: p2-hard
+    out: p2_hard.csv
+    long_out: p2_hard_curves.csv
+    n_t: 401
+    case: peakon2_field_nl_hard
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E07-p2-hard, family: failure_study,
+         run_names: ["E07-p2-hard s{k}"], columns: {label: "s{k}", loss_form: nonlocal}}
+      - {matrix: {k: [0, 1, 2, 3, 4]}, group: old-p2-hard, family: holden_raynaud,
+         run_names: ["peakon2_field_hard s{k}"], columns: {label: "s{k}", loss_form: strong}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field_hard, total: true}
+      - {name: loss_terms, terms: [ch_nonlocal]}
+      - {name: peaks_trajectory, n_peaks: 2, min_height: 0.05, long: {q: "q{i}", h: "h{i}"}}
+      - {name: reference_trajectory, long: {q: "q{i}_ref", h: "h{i}_ref"}}
+      - {name: n_missing, t0: 1, t1: 7, times_column: n_times}
+      - name: peak_position
+      - {name: conservation, long: true}
+      - {name: meta, keys: {wall_s: wall_s}}
+
+  # training curves (total of each run's own loss)
+  - type: measure
+    name: train
+    out: train.csv
+    long_out: train_curves.csv
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E07-p1-soft, family: failure_study, run_names: ["E07-p1-soft s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E07-p2-soft, family: failure_study, run_names: ["E07-p2-soft s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E07-p1-hard, family: failure_study, run_names: ["E07-p1-hard s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E07-p2-hard, family: failure_study, run_names: ["E07-p2-hard s{k}"]}
+      - {matrix: {k: [0, 1, 2, 3, 4]}, group: old-p1, family: holden_raynaud, run_names: ["peakon1_field s{k}"]}
+      - {matrix: {k: [0, 1, 2, 3, 4]}, group: old-p2, family: holden_raynaud, run_names: ["peakon2_field s{k}"]}
+      - {matrix: {k: [0, 1, 2, 3, 4]}, group: old-p1-hard, family: holden_raynaud, run_names: ["peakon1_field_hard s{k}"]}
+      - {matrix: {k: [0, 1, 2, 3, 4]}, group: old-p2-hard, family: holden_raynaud, run_names: ["peakon2_field_hard s{k}"]}
+    measures:
+      - {name: meta, keys: {wall_s: wall_s}}
+      - {name: training_curves, columns: [total], dropna: total}
+
+  - type: check
+    name: summary
+
+predictions:
+  - id: P13a
+    statement: "The nonlocal loss rejects the frozen answers. Compare (hard): mean `ch_nonlocal` of the frozen hard baselines vs the near-true hard fits, 1 and 2 peaks, threshold: frozen $\\geq 100\\times$ near-true, both cases"
+    data:
+      concat:
+        - {csv: hard_p1.csv, assign: {case: p1}}
+        - {csv: hard_p2.csv, assign: {case: p2}}
+    expect_rows: 16
+    show: [case, group, run_name, ch_nonlocal, ch_bc, total, rel_l2_u]
+    formats: {ch_nonlocal: .3e, ch_bc: .3e, total: .3e, rel_l2_u: .4f}
+    rule:
+      name: all_of
+      rules:
+        - {name: mean_ratio_ge, column: ch_nonlocal, k: 100,
+           a: 'case == "p1" and group == "frozen"', b: 'case == "p1" and group == "near-true"'}
+        - {name: mean_ratio_ge, column: ch_nonlocal, k: 100,
+           a: 'case == "p2" and group == "frozen"', b: 'case == "p2" and group == "near-true"'}
+
+  - id: P13b
+    statement: "The nonlocal loss prefers the truth over the merged two-peak answer. Compare (soft, 2 peaks): mean `ch_nonlocal` of the soft baselines vs the near-true fits, threshold: baselines $\\geq 5\\times$ near-true"
+    data: {csv: soft_p2.csv}
+    expect_rows: 8
+    show: [group, run_name, ch_nonlocal, ch_ic, ch_bc, total, rel_l2_u]
+    formats: {ch_nonlocal: .3e, ch_ic: .3e, ch_bc: .3e, total: .3e, rel_l2_u: .4f}
+    rule: {name: mean_ratio_ge, column: ch_nonlocal, a: 'group == "baseline"', b: 'group == "near-true"', k: 5}
+
+  - id: P13c
+    statement: "Hard IC no longer freezes one peak. `E07-p1-hard` $\\hat q(T)$ and final `rel_l2_u`, threshold: all 3 $|\\hat q(T)-5|<0.25$ and `rel_l2_u` $<0.3$"
+    data:
+      csv: p1_hard.csv
+      query: 'group == "E07-p1-hard"'
+      derive: {dq: "abs(q_T - 5)"}
+    expect_rows: 3
+    show: [group, run_name, q_T, dq, rel_l2_u]
+    formats: {q_T: .4f, dq: .4f, rel_l2_u: .4f}
+    rule:
+      name: all_of
+      rules:
+        - {name: all_lt, column: dq, threshold: 0.25}
+        - {name: all_lt, column: rel_l2_u, threshold: 0.3}
+
+  - id: P13d
+    statement: "Hard IC no longer freezes two peaks. `E07-p2-hard` final `rel_l2_u` and global peak position at $T$ (`peak_pos_T`), threshold: all 3 `rel_l2_u` $<0.5$ and $|$`peak_pos_T`$-16.65|<1$"
+    data:
+      csv: p2_hard.csv
+      query: 'group == "E07-p2-hard"'
+      derive: {dpos: "abs(peak_pos_T - 16.65)"}
+    expect_rows: 3
+    show: [group, run_name, rel_l2_u, peak_pos_T, dpos]
+    formats: {rel_l2_u: .4f, peak_pos_T: .4f, dpos: .4f}
+    rule:
+      name: all_of
+      rules:
+        - {name: all_lt, column: rel_l2_u, threshold: 0.5}
+        - {name: all_lt, column: dpos, threshold: 1}
+
+  - id: P13e
+    statement: "Soft IC, one peak, beats every strong-form baseline. `E07-p1-soft` final `rel_l2_u` and $\\hat h(0)$, threshold: all 3 `rel_l2_u` $<0.094$ (the best strong-form baseline) and $\\hat h(0)>0.955$"
+    data: {csv: p1.csv, query: 'group == "E07-p1-soft"'}
+    expect_rows: 3
+    show: [group, run_name, rel_l2_u, h_0]
+    formats: {rel_l2_u: .4f, h_0: .4f}
+    rule:
+      name: all_of
+      rules:
+        - {name: all_lt, column: rel_l2_u, threshold: 0.094}
+        - {name: all_gt, column: h_0, threshold: 0.955}
+
+  - id: P13f
+    statement: "Soft IC, two peaks, is far better and does not merge. `E07-p2-soft` final `rel_l2_u` and `frac_missing` $=$ `n_missing` / `n_times` over $t\\in[1,7]$, threshold: all 3 `rel_l2_u` $<0.5$ and `frac_missing` $<0.5$"
+    data:
+      csv: p2.csv
+      query: 'group == "E07-p2-soft"'
+      derive: {frac_missing: "n_missing / n_times"}
+    expect_rows: 3
+    show: [group, run_name, rel_l2_u, n_missing, n_times, frac_missing]
+    formats: {rel_l2_u: .4f, frac_missing: .4f}
+    rule:
+      name: all_of
+      rules:
+        - {name: all_lt, column: rel_l2_u, threshold: 0.5}
+        - {name: all_lt, column: frac_missing, threshold: 0.5}
+
+  - id: P13g
+    statement: "Energy holds better than in the strong-form baselines. Max relative drift of $E$ (`E_drift`), all `E07-*-soft` runs, threshold: all $<0.1$"
+    data:
+      concat:
+        - {csv: p1.csv}
+        - {csv: p2.csv}
+      query: 'group in ["E07-p1-soft", "E07-p2-soft"]'
+    expect_rows: 6
+    show: [group, run_name, E_drift, E0_rel, M_drift]
+    formats: {E_drift: .4f, E0_rel: .4f, M_drift: .4f}
+    rule: {name: all_lt, column: E_drift, threshold: 0.1}
+
+tables:
+  - title: "one peak, soft IC (case peakon1_field_nl, 201 times), E07 next to the strong-form baselines; nl_total = ch_nonlocal + ch_ic + ch_bc"
+    data: {csv: p1.csv, derive: {nl_total: "ch_nonlocal + ch_ic + ch_bc"}}
+    columns: [group, run_name, loss_form, rel_l2_u, h1_rel_max, total, ch_pde, ch_ic, ch_bc, ch_nonlocal, nl_total,
+              h_0, q_T, peak_pos_T, E0_rel, E_drift, M_drift, wall_s]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, total: .3e, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e, ch_nonlocal: .3e,
+              nl_total: .3e, h_0: .4f, q_T: .4f, peak_pos_T: .4f, E0_rel: .4f, E_drift: .4f, M_drift: .4f, wall_s: .0f}
+  - title: "two peaks, soft IC (case peakon2_field_nl, 401 times); nl_total = ch_nonlocal + ch_ic + ch_bc"
+    data: {csv: p2.csv, derive: {nl_total: "ch_nonlocal + ch_ic + ch_bc"}}
+    columns: [group, run_name, loss_form, rel_l2_u, h1_rel_max, total, ch_pde, ch_ic, ch_bc, ch_nonlocal, nl_total,
+              n_missing, n_times, peak_pos_T, E0_rel, E_drift, M_drift, wall_s]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, total: .3e, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e, ch_nonlocal: .3e,
+              nl_total: .3e, peak_pos_T: .4f, E0_rel: .4f, E_drift: .4f, M_drift: .4f, wall_s: .0f}
+  - title: "one peak, hard IC (case peakon1_field_nl_hard, 201 times); nl_total = ch_nonlocal + ch_bc"
+    data: {csv: p1_hard.csv, derive: {nl_total: "ch_nonlocal + ch_bc"}}
+    columns: [group, run_name, loss_form, rel_l2_u, h1_rel_max, total, ch_pde, ch_bc, ch_nonlocal, nl_total,
+              h_0, q_T, peak_pos_T, E0_rel, E_drift, M_drift, wall_s]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, total: .3e, ch_pde: .3e, ch_bc: .3e, ch_nonlocal: .3e,
+              nl_total: .3e, h_0: .4f, q_T: .4f, peak_pos_T: .4f, E0_rel: .4f, E_drift: .4f, M_drift: .4f, wall_s: .0f}
+  - title: "two peaks, hard IC (case peakon2_field_nl_hard, 401 times); nl_total = ch_nonlocal + ch_bc"
+    data: {csv: p2_hard.csv, derive: {nl_total: "ch_nonlocal + ch_bc"}}
+    columns: [group, run_name, loss_form, rel_l2_u, h1_rel_max, total, ch_pde, ch_bc, ch_nonlocal, nl_total,
+              n_missing, n_times, peak_pos_T, E0_rel, E_drift, M_drift, wall_s]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, total: .3e, ch_pde: .3e, ch_bc: .3e, ch_nonlocal: .3e,
+              nl_total: .3e, peak_pos_T: .4f, E0_rel: .4f, E_drift: .4f, M_drift: .4f, wall_s: .0f}
+  - title: "compare (no training): soft cases, loss ch_nonlocal"
+    data:
+      concat:
+        - {csv: soft_p1.csv, assign: {case: p1}}
+        - {csv: soft_p2.csv, assign: {case: p2}}
+    columns: [case, group, run_name, ch_nonlocal, ch_ic, ch_bc, total, rel_l2_u, peak_pos_T]
+    formats: {ch_nonlocal: .3e, ch_ic: .3e, ch_bc: .3e, total: .3e, rel_l2_u: .4f, peak_pos_T: .4f}
+  - title: "compare (no training): hard cases, loss ch_nonlocal_hard"
+    data:
+      concat:
+        - {csv: hard_p1.csv, assign: {case: p1}}
+        - {csv: hard_p2.csv, assign: {case: p2}}
+    columns: [case, group, run_name, ch_nonlocal, ch_bc, total, rel_l2_u, peak_pos_T]
+    formats: {ch_nonlocal: .3e, ch_bc: .3e, total: .3e, rel_l2_u: .4f, peak_pos_T: .4f}
+
+plots:
+  - out: p1_trajectories.png
+    data: {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [q_hat, h_hat]
+    y_panels: true
+    group: run_name
+    ref: {q_hat: q_ref, h_hat: h_ref}
+  - out: p1_hard_trajectories.png
+    data: {csv: p1_hard_curves.csv, merge: {csv: p1_hard.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [q_hat, h_hat]
+    y_panels: true
+    group: run_name
+    ref: {q_hat: q_ref, h_hat: h_ref}
+  - out: p2_positions.png
+    data: {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [q1, q2]
+    panels: group
+    group: run_name
+    ref: {q1: q1_ref, q2: q2_ref}
+  - out: p2_heights.png
+    data: {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [h1, h2]
+    panels: group
+    group: run_name
+    ref: {h1: h1_ref, h2: h2_ref}
+  - out: p2_hard_positions.png
+    data: {csv: p2_hard_curves.csv, merge: {csv: p2_hard.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [q1, q2]
+    panels: group
+    group: run_name
+    ref: {q1: q1_ref, q2: q2_ref}
+  - out: p2_hard_heights.png
+    data: {csv: p2_hard_curves.csv, merge: {csv: p2_hard.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [h1, h2]
+    panels: group
+    group: run_name
+    ref: {h1: h1_ref, h2: h2_ref}
+  - out: p1_energy.png
+    data: {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: p2_energy.png
+    data: {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: p1_hard_energy.png
+    data: {csv: p1_hard_curves.csv, merge: {csv: p1_hard.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: p2_hard_energy.png
+    data: {csv: p2_hard_curves.csv, merge: {csv: p2_hard.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: train_curves.png
+    data: {csv: train_curves.csv, merge: {csv: train.csv, by: run_name, columns: [group]}}
+    x: step
+    y: total
+    panels: group
+    group: run_name
+    logy: true

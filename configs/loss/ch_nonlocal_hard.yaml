@@ -1,0 +1,7 @@
+# Nonlocal Camassa-Holm form with the initial condition built in: only the nonlocal residual + decay at the x-ends.
+# Needs a case with nl_nt > 0 and hard_ic (e.g. peakon1_field_nl_hard).
+terms:
+  - name: ch_nonlocal
+    weight: 1.0
+  - name: ch_bc
+    weight: 1.0

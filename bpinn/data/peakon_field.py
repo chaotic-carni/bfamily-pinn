@@ -16,7 +16,7 @@ import numpy as np
 import torch
 
 from bpinn.data.registry import CASES, EVALUATORS, TRACKERS
-from bpinn.losses.ch_field import field_u
+from bpinn.losses.ch_field import field_u, nonlocal_weights
 from bpinn.physics.peakons import u_from_peakons
 from bpinn.reference.rk_solver import solve_peakons
 
@@ -72,7 +72,20 @@ def peakon_field_case(case_cfg, device):
     }
     if case_cfg.get("n_data", 0) > 0:
         batch.update(_data_points(case_cfg, x_min, x_max, q0, p0, dtype, device))
+    if case_cfg.get("nl_nt", 0) > 0:
+        batch.update(_nonlocal_points(case_cfg, x_min, x_max, dtype, device))
     return batch
+
+
+def _nonlocal_points(case_cfg, x_min, x_max, dtype, device):
+    """nl_nt times uniform in [0, T] (own generator, seed col_seed + 1), the uniform x grid of nl_nx
+    points over the training domain and its quadrature weights (term ch_nonlocal)."""
+    gen = torch.Generator().manual_seed(int(case_cfg.get("col_seed", 12345)) + 1)
+    nl_t = case_cfg.t_max * torch.rand(case_cfg.nl_nt, 1, generator=gen, dtype=torch.float64)
+    nl_x = torch.linspace(x_min, x_max, case_cfg.nl_nx, dtype=torch.float64).reshape(-1, 1)
+    nl_w = torch.from_numpy(nonlocal_weights(x_min, x_max, case_cfg.nl_nx))
+    return {k: v.to(dtype=dtype, device=device) for k, v in
+            {"nl_t": nl_t, "nl_x": nl_x, "nl_w": nl_w}.items()}
 
 
 def _data_points(case_cfg, x_min, x_max, q0, p0, dtype, device):

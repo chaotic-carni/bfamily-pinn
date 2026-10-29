@@ -39,7 +39,7 @@ bfamily-pinn/
 │   │   ├── registry.py           LOSSES
 │   │   ├── toy.py                toy ODE terms
 │   │   ├── peakon.py             ODE-PINN terms
-│   │   └── ch_field.py           field-PINN terms (ch_pde, ch_ic, ch_bc, field_data) and the CH residual
+│   │   └── ch_field.py           field-PINN terms (ch_pde, ch_nonlocal, ch_ic, ch_bc, field_data) and the CH residuals
 │   ├── models/                   registry, build_model, MLP, ODE-PINN
 │   ├── optim/                    OPTIMIZERS registry and builders (adam, lbfgs)
 │   ├── physics/                  peakon ODEs, periodic version, projection, exact solutions, H^1 norms
@@ -49,9 +49,9 @@ bfamily-pinn/
 ├── configs/
 │   ├── config.yaml               defaults and top-level settings (seed, dtype, init_from, eval_every, ...)
 │   ├── family/                   holden_raynaud, sandbox, failure_study
-│   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (fit by data), toy_sin
+│   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (fit by data), *_field_nl[_hard] (nonlocal grid), toy_sin
 │   ├── model/                    mlp, field_mlp, ode_pinn
-│   ├── loss/                     toy, peakon_ode, peakon_ode_H, ch_field, ch_field_hard, field_data
+│   ├── loss/                     toy, peakon_ode, peakon_ode_H, ch_field, ch_field_hard, ch_nonlocal, ch_nonlocal_hard, field_data
 │   └── optim/                    adam, lbfgs, adam_lbfgs, peakon, peakon_long (3x the peakon iterations)
 ├── experiments/                  one folder per experiment, data only (section 13)
 │   ├── E01_ch_peakon/            failure study of the field PINN on the CH peakon
@@ -63,7 +63,8 @@ bfamily-pinn/
 │   ├── E03_ch_peakon2/           the same questions on two interacting peaks (same layout as E01)
 │   ├── E04_long_wide/            longer training and wider networks on one and two peaks (same layout as E01)
 │   ├── E05_depth/                network depth 2 and 8 on one and two peaks (same layout as E01)
-│   └── E06_points/               key conditions of E01–E05 retrained on three new collocation point sets (same layout as E01)
+│   ├── E06_points/               key conditions of E01–E05 retrained on three new collocation point sets (same layout as E01)
+│   └── E07_nonlocal/             the first-order (nonlocal) CH loss ch_nonlocal on one and two peaks (same layout as E01)
 ├── reports/holden_raynaud/       summary tables and figures of the holden_raynaud family
 ├── tests/                        pytest suite (section 10)
 └── docs/STRUCTURE.md             this document
@@ -222,6 +223,10 @@ Training never needs to know which model, case or loss it is running.
 
 **Collocation seed (`col_seed`).** Case key of `peakon_field`, default `12345` (the seed the points were always drawn with, so every existing batch is unchanged; a saved config without the key gets the same default). It seeds the generator of the `n_f` collocation points `x_f`, `t_f` only; the data points (seed 54321), the IC and BC points and the model seed are untouched. Everything that rebuilds the batch from a case config (tracker, evaluator, measurements, scans, comparisons) uses it. Example: `case.col_seed=101`.
 
+**Nonlocal loss (`ch_nonlocal`).** The expanded CH equation is $(1-\partial_x^2)$ applied to the first-order nonlocal form
+$$R=u_t+uu_x+P_x=0,\qquad P=G*\Big(u^2+\tfrac12u_x^2\Big),\quad G(x)=\tfrac12e^{-|x|},\qquad P_x(x)=\int-\tfrac12\,\mathrm{sgn}(x-y)\,e^{-|x-y|}\Big(u^2+\tfrac12u_x^2\Big)(y)\,dy,$$
+valid for $H^1$ solutions, peakons included, and needing only first derivatives. The term `ch_nonlocal` (`bpinn/losses/ch_field.py`: `ch_nonlocal_residual`, `ch_nonlocal_of_field`) is the mean of $R^2$ on a uniform $x$ grid at a set of times; $u$, $u_t$, $u_x$ by autograd. $P_x$ at the grid nodes is $W f$ with $f=u^2+\tfrac12u_x^2$ on the grid and $W$ from `nonlocal_weights`: product integration, i.e. $f$ replaced by its piecewise-linear interpolant and every cell integrated exactly against the kernel (the kernel's jump at $y=x_i$ falls on a node, so on each cell it is one exponential). The integral is over the training domain only. Batch keys, added only when the case sets `nl_nt > 0` (default 0, batches unchanged): `nl_t` (`nl_nt` times uniform in $[0,T]$, generator seed `col_seed + 1`), `nl_x` (`nl_nx` uniform points over the training domain), `nl_w` (the `nl_nx` $\times$ `nl_nx` weights). The `*_field_nl[_hard]` cases are the field cases plus `nl_nt: 64`, `nl_nx: 1201` (same `id`, same collocation points); losses `ch_nonlocal` ($R$, IC, BC) and `ch_nonlocal_hard` ($R$, BC).
+
 ---
 
 ## 7. What every run saves
@@ -286,6 +291,7 @@ The ODE right-hand side is written once, in PyTorch, and used both by the refere
 - building blocks: derivatives, model shapes, loss rules (no empty list, no negative weights);
 - physics: hand-computed values, energy conservation, the paper's numbers;
 - the field evaluator: the chunked network pass equals the one-batch version (`test_evaluator.py`);
+- the nonlocal term (`test_nonlocal.py`): exact one and two peakons, wrong speeds ($\int R^2dx\approx(s-1)^2$), sharper peaks give lower residual, $(1-\partial_x^2)R$ equals the strong residual on a Gaussian, quadrature exact for piecewise-linear $f$, default batches unchanged;
 - the full pipeline: a short run from the command line writes every file; a forced failure is recorded as failed; archive and undo work;
 - diagnostics: residual and loss of analytic fields, peak tracking (`test_trajectory.py`), conservation (`test_conservation.py`), loss comparison (`test_loss_compare.py`), field scan (`test_field_scan.py`);
 - the experiment engine: sweep runner on tiny CPU runs (parallel equals sequential, `init_from` waits, resume, failure handling: `test_sweep.py`), measurements on exact peakon fields (`test_measure.py`), every check rule with a PASS and a FAIL case (`test_check.py`).
@@ -632,6 +638,13 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 ---
 
 ## Changelog
+
+**2026-10-29: E07: nonlocal CH loss (ch_nonlocal), configs, tests, spec and plan**
+- Loss term `ch_nonlocal` (`bpinn/losses/ch_field.py`): mean squared residual of the first-order nonlocal form $u_t+uu_x+P_x$, $P_x$ by product integration (`nonlocal_weights`), only first derivatives. Field-level `ch_nonlocal_of_field` / `ch_nonlocal_residual`, registered wrapper, entry in `FIELD_TERMS`.
+- `peakon_field` case keys `nl_nt` (default 0: batch unchanged) and `nl_nx`; with `nl_nt > 0` the batch gets `nl_t`, `nl_x`, `nl_w`.
+- Configs: `configs/loss/ch_nonlocal.yaml`, `ch_nonlocal_hard.yaml`; `configs/case/peakon{1,2}_field_nl[_hard].yaml`.
+- `tests/test_nonlocal.py`. E01–E05 regenerate with unchanged verdicts.
+- `experiments/E07_nonlocal/`: `PLAN.md` and `spec.yaml`. Developed on branch `nonlocal-loss` while E06 ran.
 
 **2026-10-29: E06: collocation seed, case overrides for compare/scan, spec and plan**
 - Case key `col_seed` of `peakon_field` (`bpinn/data/peakon_field.py`): seed of the collocation-point generator, default 12345 (batches unchanged). Added to the eight `configs/case/peakon*_field*.yaml` so `case.col_seed=<n>` works as an override.

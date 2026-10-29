@@ -1,0 +1,9 @@
+# First-order (nonlocal) Camassa-Holm form u_t + u u_x + P_x = 0 + initial condition + decay at the x-ends.
+# Needs a case with nl_nt > 0 (e.g. peakon1_field_nl).
+terms:
+  - name: ch_nonlocal
+    weight: 1.0
+  - name: ch_ic
+    weight: 1.0
+  - name: ch_bc
+    weight: 1.0
