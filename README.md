@@ -99,7 +99,7 @@ runs/<family>/<date>_<time>_<model>_<case>_s<seed>/
     checkpoint.pt  model weights
 ```
 
-`runs/`, `mlruns/` and `mlflow.db` are not tracked by git. Saved results of the Holden-Raynaud runs are attached to the GitHub release as a zip; unzip it into `runs/`.
+`runs/`, `mlruns/` and `mlflow.db` are not tracked by git. The run folders are attached to two GitHub releases as zips: `holden_raynaud_runs.zip` (release `v0.1-holden-raynaud`, the Holden-Raynaud baselines) and `failure_study_runs_v0.2.zip` (release `v0.2-failure-study`, the failure-study runs E01–E08). To restore them, unzip both inside `runs/`, giving `runs/holden_raynaud/` and `runs/failure_study/`.
 
 - Summary tables and figures: `python -m bpinn.analysis.peakon_report` writes to `reports/holden_raynaud/` (tracked by git).
 - Interactive browsing: open `bpinn/analysis/explorer.ipynb`.

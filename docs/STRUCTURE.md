@@ -64,7 +64,8 @@ bfamily-pinn/
 │   ├── E04_long_wide/            longer training and wider networks on one and two peaks (same layout as E01)
 │   ├── E05_depth/                network depth 2 and 8 on one and two peaks (same layout as E01)
 │   ├── E06_points/               key conditions of E01–E05 retrained on three new collocation point sets (same layout as E01)
-│   └── E07_nonlocal/             the first-order (nonlocal) CH loss ch_nonlocal on one and two peaks (same layout as E01)
+│   ├── E07_nonlocal/             the first-order (nonlocal) CH loss ch_nonlocal on one and two peaks (same layout as E01)
+│   └── E08_nonlocal_points/      the soft-IC ch_nonlocal runs retrained on the three E06 point sets (same layout as E01)
 ├── reports/holden_raynaud/       summary tables and figures of the holden_raynaud family
 ├── tests/                        pytest suite (section 10)
 └── docs/STRUCTURE.md             this document
@@ -638,6 +639,14 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 ---
 
 ## Changelog
+
+**2026-10-30: Release 0.2.0: failure study E01-E08, generic engine, nonlocal loss**
+- Generic experiment engine: `python -m bpinn.sweep` runs an experiment's `spec.yaml` (steps run, scan, compare, measure, check; registries for measures and rules), so experiments are data, not code.
+- Failure-study experiments E01–E08 in `experiments/`, each with `PLAN.md`, `spec.yaml` and committed `results/`.
+- Field evaluator runs the network in chunks, bounding GPU memory with unchanged outputs.
+- Case key `col_seed` seeds the collocation points (default unchanged), so experiments can retrain on new point sets.
+- Nonlocal loss `ch_nonlocal`: the first-order CH form with $P_x$ by product integration, only first derivatives.
+- README names both release zips and how to restore them into `runs/`.
 
 **2026-10-29: E07: nonlocal CH loss (ch_nonlocal), configs, tests, spec and plan**
 - Loss term `ch_nonlocal` (`bpinn/losses/ch_field.py`): mean squared residual of the first-order nonlocal form $u_t+uu_x+P_x$, $P_x$ by product integration (`nonlocal_weights`), only first derivatives. Field-level `ch_nonlocal_of_field` / `ch_nonlocal_residual`, registered wrapper, entry in `FIELD_TERMS`.
