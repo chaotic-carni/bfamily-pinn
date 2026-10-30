@@ -1,0 +1,266 @@
+# E08: the soft-IC nonlocal runs of E07 on the three E06 collocation point sets. Plan and thresholds: PLAN.md.
+# Run: python -m bpinn.sweep experiments/E08_nonlocal_points/spec.yaml --jobs 1
+# Point set j uses case.col_seed = 101, 202, 303 (nonlocal times from col_seed + 1) and network seed = j.
+name: E08
+title: E08 results
+common: [family=failure_study, model=field_mlp, optim=peakon, dtype=float64, device=cuda, eval_every=100, loss=ch_nonlocal]
+
+steps:
+  # order: p1 j0, p2 j0, p1 j1, p2 j1, p1 j2, p2 j2
+  - {type: run, matrix: [{j: 0, cs: 101}], run_name: "E08-p1 j{j}",
+     overrides: ["seed={j}", case=peakon1_field_nl, "case.col_seed={cs}"]}
+  - {type: run, matrix: [{j: 0, cs: 101}], run_name: "E08-p2 j{j}",
+     overrides: ["seed={j}", case=peakon2_field_nl, "case.col_seed={cs}"]}
+  - {type: run, matrix: [{j: 1, cs: 202}], run_name: "E08-p1 j{j}",
+     overrides: ["seed={j}", case=peakon1_field_nl, "case.col_seed={cs}"]}
+  - {type: run, matrix: [{j: 1, cs: 202}], run_name: "E08-p2 j{j}",
+     overrides: ["seed={j}", case=peakon2_field_nl, "case.col_seed={cs}"]}
+  - {type: run, matrix: [{j: 2, cs: 303}], run_name: "E08-p1 j{j}",
+     overrides: ["seed={j}", case=peakon1_field_nl, "case.col_seed={cs}"]}
+  - {type: run, matrix: [{j: 2, cs: 303}], run_name: "E08-p2 j{j}",
+     overrides: ["seed={j}", case=peakon2_field_nl, "case.col_seed={cs}"]}
+
+  # E08 and E07 soft runs, each on its own case (own col_seed): the E07 measurement set
+  - type: measure
+    name: p1
+    out: p1.csv
+    long_out: p1_curves.csv
+    n_t: 201
+    select:
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E08-p1, family: failure_study,
+         run_names: ["E08-p1 j{j}"], columns: {label: "j{j}", col_seed: "{cs}", loss_form: nonlocal}}
+      - {matrix: {k: [0, 1, 2]}, group: E07-p1-soft, family: failure_study,
+         run_names: ["E07-p1-soft s{k}"], columns: {label: "s{k}", col_seed: 12345, loss_form: nonlocal}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field, total: true}
+      - {name: loss_terms, terms: [ch_nonlocal]}
+      - {name: peak_trajectory, long: {q: q_hat, h: h_hat}}
+      - {name: reference_trajectory, long: {q: q_ref, h: h_ref}}
+      - {name: height_at, t: 0, columns: [h_0]}
+      - {name: position_at, t: T, columns: [q_T]}
+      - name: peak_position
+      - {name: conservation, long: true}
+      - {name: meta, keys: {wall_s: wall_s}}
+
+  - type: measure
+    name: p2
+    out: p2.csv
+    long_out: p2_curves.csv
+    n_t: 401
+    select:
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E08-p2, family: failure_study,
+         run_names: ["E08-p2 j{j}"], columns: {label: "j{j}", col_seed: "{cs}", loss_form: nonlocal}}
+      - {matrix: {k: [0, 1, 2]}, group: E07-p2-soft, family: failure_study,
+         run_names: ["E07-p2-soft s{k}"], columns: {label: "s{k}", col_seed: 12345, loss_form: nonlocal}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field, total: true}
+      - {name: loss_terms, terms: [ch_nonlocal]}
+      - {name: peaks_trajectory, n_peaks: 2, min_height: 0.05, long: {q: "q{i}", h: "h{i}"}}
+      - {name: reference_trajectory, long: {q: "q{i}_ref", h: "h{i}_ref"}}
+      - {name: n_missing, t0: 1, t1: 7, times_column: n_times}
+      - name: peak_position
+      - {name: conservation, long: true}
+      - {name: meta, keys: {wall_s: wall_s}}
+
+  # E06 strong-form soft runs on the same point sets, each on its own case (no nonlocal grid,
+  # so no ch_nonlocal column)
+  - type: measure
+    name: p1-strong
+    out: p1_strong.csv
+    long_out: p1_strong_curves.csv
+    n_t: 201
+    select:
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p1-soft, family: failure_study,
+         run_names: ["E06-p1-soft j{j}"], columns: {label: "j{j}", col_seed: "{cs}", loss_form: strong}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field, total: true}
+      - {name: peak_trajectory, long: {q: q_hat, h: h_hat}}
+      - {name: reference_trajectory, long: {q: q_ref, h: h_ref}}
+      - {name: height_at, t: 0, columns: [h_0]}
+      - {name: position_at, t: T, columns: [q_T]}
+      - name: peak_position
+      - {name: conservation, long: true}
+      - {name: meta, keys: {wall_s: wall_s}}
+
+  - type: measure
+    name: p2-strong
+    out: p2_strong.csv
+    long_out: p2_strong_curves.csv
+    n_t: 401
+    select:
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E06-p2-soft, family: failure_study,
+         run_names: ["E06-p2-soft j{j}"], columns: {label: "j{j}", col_seed: "{cs}", loss_form: strong}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field, total: true}
+      - {name: peaks_trajectory, n_peaks: 2, min_height: 0.05, long: {q: "q{i}", h: "h{i}"}}
+      - {name: reference_trajectory, long: {q: "q{i}_ref", h: "h{i}_ref"}}
+      - {name: n_missing, t0: 1, t1: 7, times_column: n_times}
+      - name: peak_position
+      - {name: conservation, long: true}
+      - {name: meta, keys: {wall_s: wall_s}}
+
+  # training curves (total of each run's own loss)
+  - type: measure
+    name: train
+    out: train.csv
+    long_out: train_curves.csv
+    select:
+      - {matrix: {j: [0, 1, 2]}, group: E08-p1, family: failure_study, run_names: ["E08-p1 j{j}"]}
+      - {matrix: {j: [0, 1, 2]}, group: E08-p2, family: failure_study, run_names: ["E08-p2 j{j}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E07-p1-soft, family: failure_study, run_names: ["E07-p1-soft s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E07-p2-soft, family: failure_study, run_names: ["E07-p2-soft s{k}"]}
+      - {matrix: {j: [0, 1, 2]}, group: E06-p1-soft, family: failure_study, run_names: ["E06-p1-soft j{j}"]}
+      - {matrix: {j: [0, 1, 2]}, group: E06-p2-soft, family: failure_study, run_names: ["E06-p2-soft j{j}"]}
+    measures:
+      - {name: meta, keys: {wall_s: wall_s}}
+      - {name: training_curves, columns: [total], dropna: total}
+
+  - type: check
+    name: summary
+
+predictions:
+  - id: P14a
+    statement: "One peak stays accurate on new points. `E08-p1` final `rel_l2_u` and $|\\hat q(T)-5|$, threshold: all 3 `rel_l2_u` $<0.05$ and $|\\hat q(T)-5|<0.1$"
+    data:
+      csv: p1.csv
+      query: 'group == "E08-p1"'
+      derive: {dq: "abs(q_T - 5)"}
+    expect_rows: 3
+    show: [group, run_name, col_seed, rel_l2_u, q_T, dq]
+    formats: {rel_l2_u: .4f, q_T: .4f, dq: .4f}
+    rule:
+      name: all_of
+      rules:
+        - {name: all_lt, column: rel_l2_u, threshold: 0.05}
+        - {name: all_lt, column: dq, threshold: 0.1}
+
+  - id: P14b
+    statement: "Better than the strong form on the same point set. Final `rel_l2_u` of `E08-p1` vs `E06-p1-soft` and `E08-p2` vs `E06-p2-soft`, paired by `col_seed` (`ratio` = E08 / E06), threshold: every `ratio` $<0.5$"
+    data:
+      concat:
+        - {csv: p1.csv, assign: {case: p1}}
+        - {csv: p1_strong.csv, assign: {case: p1}}
+        - {csv: p2.csv, assign: {case: p2}}
+        - {csv: p2_strong.csv, assign: {case: p2}}
+      query: 'group in ["E08-p1", "E06-p1-soft", "E08-p2", "E06-p2-soft"]'
+      groupby: [case, col_seed]
+      agg:
+        e08_rel_l2_u: [first, rel_l2_u, 'group in ["E08-p1", "E08-p2"]']
+        e06_rel_l2_u: [first, rel_l2_u, 'group in ["E06-p1-soft", "E06-p2-soft"]']
+      post: {ratio: "e08_rel_l2_u / e06_rel_l2_u"}
+    expect_rows: 6
+    show: [case, col_seed, e08_rel_l2_u, e06_rel_l2_u, ratio]
+    formats: {e08_rel_l2_u: .4f, e06_rel_l2_u: .4f, ratio: .4f}
+    rule: {name: all_lt, column: ratio, threshold: 0.5}
+
+  - id: P14c
+    statement: "Two peaks stay well below the strong form and do not merge. `E08-p2` final `rel_l2_u` and `frac_missing` $=$ `n_missing` / `n_times` over $t\\in[1,7]$, threshold: all 3 `rel_l2_u` $<0.4$ and `frac_missing` $<0.5$"
+    data:
+      csv: p2.csv
+      query: 'group == "E08-p2"'
+      derive: {frac_missing: "n_missing / n_times"}
+    expect_rows: 3
+    show: [group, run_name, col_seed, rel_l2_u, n_missing, n_times, frac_missing]
+    formats: {rel_l2_u: .4f, frac_missing: .4f}
+    rule:
+      name: all_of
+      rules:
+        - {name: all_lt, column: rel_l2_u, threshold: 0.4}
+        - {name: all_lt, column: frac_missing, threshold: 0.5}
+
+  - id: P14d
+    statement: "Energy holds. Max relative drift of $E$ (`E_drift`), all `E08` runs, threshold: all $<0.1$"
+    data:
+      concat:
+        - {csv: p1.csv}
+        - {csv: p2.csv}
+      query: 'group in ["E08-p1", "E08-p2"]'
+    expect_rows: 6
+    show: [group, run_name, col_seed, E_drift, E0_rel, M_drift]
+    formats: {E_drift: .4f, E0_rel: .4f, M_drift: .4f}
+    rule: {name: all_lt, column: E_drift, threshold: 0.1}
+
+tables:
+  - title: "one peak, soft IC (each run on its own case, 201 times): E08 next to E07 soft and the E06 strong-form soft runs; nl_total = ch_nonlocal + ch_ic + ch_bc"
+    data:
+      concat:
+        - {csv: p1.csv}
+        - {csv: p1_strong.csv}
+      derive: {nl_total: "ch_nonlocal + ch_ic + ch_bc"}
+      sort: [col_seed]
+    columns: [col_seed, group, run_name, loss_form, rel_l2_u, h1_rel_max, total, ch_pde, ch_ic, ch_bc, ch_nonlocal, nl_total,
+              h_0, q_T, peak_pos_T, E0_rel, E_drift, M_drift, wall_s]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, total: .3e, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e, ch_nonlocal: .3e,
+              nl_total: .3e, h_0: .4f, q_T: .4f, peak_pos_T: .4f, E0_rel: .4f, E_drift: .4f, M_drift: .4f, wall_s: .0f}
+  - title: "two peaks, soft IC (each run on its own case, 401 times); nl_total = ch_nonlocal + ch_ic + ch_bc"
+    data:
+      concat:
+        - {csv: p2.csv}
+        - {csv: p2_strong.csv}
+      derive: {nl_total: "ch_nonlocal + ch_ic + ch_bc"}
+      sort: [col_seed]
+    columns: [col_seed, group, run_name, loss_form, rel_l2_u, h1_rel_max, total, ch_pde, ch_ic, ch_bc, ch_nonlocal, nl_total,
+              n_missing, n_times, peak_pos_T, E0_rel, E_drift, M_drift, wall_s]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, total: .3e, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e, ch_nonlocal: .3e,
+              nl_total: .3e, peak_pos_T: .4f, E0_rel: .4f, E_drift: .4f, M_drift: .4f, wall_s: .0f}
+
+plots:
+  - out: p1_trajectories.png
+    data:
+      concat:
+        - {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+        - {csv: p1_strong_curves.csv, merge: {csv: p1_strong.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [q_hat, h_hat]
+    y_panels: true
+    group: run_name
+    ref: {q_hat: q_ref, h_hat: h_ref}
+  - out: p2_positions.png
+    data:
+      concat:
+        - {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+        - {csv: p2_strong_curves.csv, merge: {csv: p2_strong.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [q1, q2]
+    panels: group
+    group: run_name
+    ref: {q1: q1_ref, q2: q2_ref}
+  - out: p2_heights.png
+    data:
+      concat:
+        - {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+        - {csv: p2_strong_curves.csv, merge: {csv: p2_strong.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [h1, h2]
+    panels: group
+    group: run_name
+    ref: {h1: h1_ref, h2: h2_ref}
+  - out: p1_energy.png
+    data:
+      concat:
+        - {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+        - {csv: p1_strong_curves.csv, merge: {csv: p1_strong.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: p2_energy.png
+    data:
+      concat:
+        - {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+        - {csv: p2_strong_curves.csv, merge: {csv: p2_strong.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: train_curves.png
+    data: {csv: train_curves.csv, merge: {csv: train.csv, by: run_name, columns: [group]}}
+    x: step
+    y: total
+    panels: group
+    group: run_name
+    logy: true
