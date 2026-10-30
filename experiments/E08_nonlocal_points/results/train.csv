@@ -1,0 +1,19 @@
+group,run_name,run,wall_s
+E08-p1,E08-p1 j0,runs/failure_study/2026-10-30_02-15-46_mlp_peakon1_s0,2139.6933044430043
+E08-p1,E08-p1 j1,runs/failure_study/2026-10-30_03-26-38_mlp_peakon1_s1,2144.419610352008
+E08-p1,E08-p1 j2,runs/failure_study/2026-10-30_04-37-36_mlp_peakon1_s2,3877.46750465699
+E08-p2,E08-p2 j0,runs/failure_study/2026-10-30_02-51-34_mlp_peakon2_s0,2094.802035975008
+E08-p2,E08-p2 j1,runs/failure_study/2026-10-30_04-02-31_mlp_peakon2_s1,2094.9450425709947
+E08-p2,E08-p2 j2,runs/failure_study/2026-10-30_05-42-29_mlp_peakon2_s2,3017.294186337007
+E07-p1-soft,E07-p1-soft s0,runs/failure_study/2026-10-29_11-11-41_mlp_peakon1_s0,2214.33962133
+E07-p1-soft,E07-p1-soft s1,runs/failure_study/2026-10-29_13-50-56_mlp_peakon1_s1,2154.5053271549987
+E07-p1-soft,E07-p1-soft s2,runs/failure_study/2026-10-29_16-13-10_mlp_peakon1_s2,2868.2794247209968
+E07-p2-soft,E07-p2-soft s0,runs/failure_study/2026-10-29_11-48-44_mlp_peakon2_s0,2113.763486668002
+E07-p2-soft,E07-p2-soft s1,runs/failure_study/2026-10-29_14-26-59_mlp_peakon2_s1,2128.1069783099956
+E07-p2-soft,E07-p2-soft s2,runs/failure_study/2026-10-29_17-01-13_mlp_peakon2_s2,2627.412288530002
+E06-p1-soft,E06-p1-soft j0,runs/failure_study/2026-10-29_09-01-40_mlp_peakon1_s0,969.9778907130021
+E06-p1-soft,E06-p1-soft j1,runs/failure_study/2026-10-29_20-15-27_mlp_peakon1_s1,536.0263145539939
+E06-p1-soft,E06-p1-soft j2,runs/failure_study/2026-10-29_22-54-43_mlp_peakon1_s2,511.38903443900927
+E06-p2-soft,E06-p2-soft j0,runs/failure_study/2026-10-29_09-18-07_mlp_peakon2_s0,947.6051317490055
+E06-p2-soft,E06-p2-soft j1,runs/failure_study/2026-10-29_20-24-31_mlp_peakon2_s1,565.858308431998
+E06-p2-soft,E06-p2-soft j2,runs/failure_study/2026-10-29_23-03-23_mlp_peakon2_s2,565.4242105059966
