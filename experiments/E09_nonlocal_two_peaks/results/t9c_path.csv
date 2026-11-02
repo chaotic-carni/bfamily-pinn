@@ -1,0 +1,7 @@
+group,run_name,run,start_rel_l2_u,end_rel_l2_u
+E09-T9c-warm,E09-T9c-warm s0,runs/failure_study/2026-11-02_12-47-08_mlp_peakon2_s0,0.0030692344670811317,0.16096345288477915
+E09-T9c-warm,E09-T9c-warm s1,runs/failure_study/2026-11-02_15-11-10_mlp_peakon2_s1,0.003132174446755137,0.14885974823901227
+E09-T9c-warm,E09-T9c-warm s2,runs/failure_study/2026-11-02_18-17-53_mlp_peakon2_s2,0.003461956654458161,0.15041456049053467
+E07-p2-soft,E07-p2-soft s0,runs/failure_study/2026-10-29_11-48-44_mlp_peakon2_s0,1.0236848264349085,0.21227921321421386
+E07-p2-soft,E07-p2-soft s1,runs/failure_study/2026-10-29_14-26-59_mlp_peakon2_s1,0.9411731239334182,0.18029284075524965
+E07-p2-soft,E07-p2-soft s2,runs/failure_study/2026-10-29_17-01-13_mlp_peakon2_s2,1.1259816184696085,0.18779625982288872
