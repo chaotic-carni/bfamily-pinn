@@ -11,6 +11,9 @@ Run selection: a list of entries, each with a `family` and either `run_names` (n
 run folder per name, in the order given) or `glob` (fnmatch patterns on run_name, sorted by
 run_name), an optional `where` ({dotted config key: value}, e.g. {"case.id": "peakon1"}), an
 optional `group` label and optional constant `columns`. Missing runs are reported and left out.
+An entry {reference: true, case: <case>, [case_overrides: [key=value]]} (case defaults to the
+step's case) gives one row, run_name `reference`: the exact solution of that case from its RK
+reference, measured like a soft-IC network (bpinn/diagnostics/fields.py, reference_network).
 
 Rows: [group], the constant columns, run_name, run (folder), then the measurement columns in the
 order of `measures`. Time series go to a second, long-format table: run_name, then `t` with the
@@ -31,12 +34,15 @@ from omegaconf import OmegaConf
 from bpinn.analysis.runs import (RUNS_ROOT, finished_runs, load_config, load_meta, load_metrics,
                                  load_network)
 from bpinn.data import CASES, EVALUATORS
+from bpinn.data.peakon_field import EVAL_CHUNK, eval_x_grid
 from bpinn.diagnostics.conservation import conserved_quantities
-from bpinn.diagnostics.loss_compare import repo_relative, u_at_time
-from bpinn.diagnostics.loss_eval import loss_terms_of_field, peak_position
+from bpinn.diagnostics.fields import reference_network
+from bpinn.diagnostics.loss_compare import case_config, repo_relative, u_at_time
+from bpinn.diagnostics.loss_eval import as_field, loss_terms_of_field, peak_position
 from bpinn.diagnostics.trajectory import peak_trajectory, peaks_trajectory
-from bpinn.losses.ch_field import model_field
+from bpinn.losses.ch_field import ch_nonlocal_residual, model_field
 from bpinn.physics.norms import h1_norm_sq
+from bpinn.physics.peakons import u_from_peakons
 from bpinn.reference.rk_solver import solve_peakons
 from bpinn.registry import Registry
 
@@ -59,6 +65,7 @@ class RunContext:
         self.long = {}           # per-time columns over self.t
         self.long_tables = []    # other long tables (own index columns)
         self.traj = None         # (q, h) of shape (len(t), n_peaks)
+        self.conserved = None    # {"M": M(t), "E": E(t)} over self.t, set by conservation
         self._model = self._batch = None
 
     @property
@@ -93,23 +100,30 @@ class RunContext:
 
 
 class FieldContext(RunContext):
-    """An analytic field (x, t) -> u measured like a network (no run folder, no batch): for
-    checks of the trajectory and conservation measurements on exact solutions."""
+    """An analytic field (x, t) -> u, or a network with its case batch, measured without a run
+    folder: for checks of the measurements on exact solutions, and for reference rows."""
 
-    def __init__(self, field, case_cfg, n_t, x_min, x_max):
-        self.run, self.device, self.meta, self.cfg = None, "cpu", {}, case_cfg
+    def __init__(self, field, case_cfg, n_t, x_min, x_max, batch=None, device="cpu"):
+        self.run, self.device, self.meta, self.cfg = None, device, {}, case_cfg
         self.T = float(case_cfg.t_max)
         self.t = np.linspace(0.0, self.T, n_t)
-        self.long, self.long_tables, self.traj = {}, [], None
-        self._model, self._batch, self._domain = field, None, (x_min, x_max)
+        self.long, self.long_tables, self.traj, self.conserved = {}, [], None, None
+        self._model, self._batch, self._domain = field, batch, (x_min, x_max)
 
     @property
     def batch(self):
-        return None
+        return self._batch
 
     @property
     def domain(self):
         return self._domain
+
+
+def reference_context(case_cfg, device, n_t):
+    """FieldContext of the exact solution of a peakon_field case (reference rows)."""
+    net, cfg, batch = reference_network(case_cfg, device)
+    x_min, x_max = batch["x_shift"] - batch["x_scale"], batch["x_shift"] + batch["x_scale"]
+    return FieldContext(net, cfg, n_t, x_min, x_max, batch=batch, device=device)
 
 
 def _dotted(d, key):
@@ -296,6 +310,7 @@ def conservation(ctx, n=8001, long=False):
     peakons ($M=2\sum p_j$, $E=\|u\|^2_{H^1}$) and maximum relative drift from the start.
     long: true adds columns M and E to the long table."""
     M, E = conserved_quantities(ctx.model, ctx.batch, ctx.t, *ctx.domain, n=n)
+    ctx.conserved = {"M": M, "E": E}
     q0 = torch.tensor(list(ctx.cfg.q0), dtype=torch.float64)
     p0 = torch.tensor(list(ctx.cfg.p0), dtype=torch.float64)
     M_ex, E_ex = 2 * p0.sum().item(), h1_norm_sq(q0, p0).item()
@@ -304,6 +319,68 @@ def conservation(ctx, n=8001, long=False):
     return {"M0_rel": M[0] / M_ex, "E0_rel": E[0] / E_ex,
             "M_drift": float(np.abs(M - M[0]).max() / M[0]),
             "E_drift": float(np.abs(E - E[0]).max() / E[0])}
+
+
+@MEASURES.register("drift_rate")
+def drift_rate(ctx, windows, quantity="E"):
+    r"""Rate of loss of a conserved quantity Q (M or E, from a conservation measure before it):
+    $(Q(t_0)-Q(t_1))/(t_1-t_0)$ for each window {column: [t0, t1]}, at the nearest grid times."""
+    if ctx.conserved is None:
+        raise ValueError("drift_rate needs a conservation measure before it")
+    Q = ctx.conserved[quantity]
+    out = {}
+    for column, (t0, t1) in windows.items():
+        i0, i1 = ctx.index(t0), ctx.index(t1)
+        out[column] = float((Q[i0] - Q[i1]) / (ctx.t[i1] - ctx.t[i0]))
+    return out
+
+
+@MEASURES.register("error_vs_time")
+def error_vs_time(ctx, at=(), column="err_t"):
+    r"""$e(t)=\|\hat u(\cdot,t)-u(\cdot,t)\|_{L^2}/\|u(\cdot,t)\|_{L^2}$ at each grid time, on the
+    evaluator's x grid against the RK reference wave: long column `column`, and `column`{t}
+    (e.g. err_t2) at the grid time nearest each t in `at`. With the grid times equal to the
+    evaluator's, $\sqrt{\sum_t\|\hat u-u\|^2/\sum_t\|u\|^2}$ is its rel_l2_u."""
+    x = eval_x_grid(ctx.cfg)
+    ref = solve_peakons(list(ctx.cfg.q0), list(ctx.cfg.p0), ctx.t, b=float(ctx.cfg.b))
+    u_ref = u_from_peakons(torch.from_numpy(x), torch.from_numpy(ref.q), torch.from_numpy(ref.p))
+    u_fn, dtype, device = as_field(ctx.model, ctx.batch)
+    T, m = len(ctx.t), len(x)
+    x_all = torch.as_tensor(np.tile(x, T), dtype=dtype, device=device).reshape(-1, 1)
+    t_all = torch.as_tensor(np.repeat(ctx.t, m), dtype=dtype, device=device).reshape(-1, 1)
+    with torch.no_grad():
+        u = torch.cat([u_fn(x_all[i:i + EVAL_CHUNK], t_all[i:i + EVAL_CHUNK]).double().cpu()
+                       for i in range(0, len(x_all), EVAL_CHUNK)]).reshape(T, m)
+    err = (torch.linalg.norm(u - u_ref, dim=1) / torch.linalg.norm(u_ref, dim=1)).numpy()
+    ctx.long[column] = err
+    return {f"{column}{ctx.time(t):g}": float(err[ctx.index(t)]) for t in at}
+
+
+@MEASURES.register("nonlocal_residual_vs_time")
+def nonlocal_residual_vs_time(ctx, n_t=None, chunk=32):
+    r"""Mean $R^2$ of the nonlocal form (term ch_nonlocal, case nl_nt > 0) on the case's nonlocal
+    x grid at each of n_t uniform times in [0, T] (default: the grid times): long column R2_t
+    (a separate long table with its own t if n_t differs from the grid). Scalars: R2_dense (mean
+    over those times), R2_train (mean over the batch's own nl_t, the value ch_nonlocal uses) and
+    R2_ratio = R2_dense / R2_train."""
+    batch = ctx.batch
+    if batch is None or "nl_t" not in batch:
+        raise ValueError("nonlocal_residual_vs_time needs a case with nl_nt > 0")
+    times = ctx.t if n_t is None else np.linspace(0.0, ctx.T, n_t)
+    u_fn, dtype, device = as_field(ctx.model, batch)
+    r2 = []
+    for i in range(0, len(times), chunk):
+        tt = torch.as_tensor(times[i:i + chunk], dtype=dtype, device=device).reshape(-1, 1)
+        r = ch_nonlocal_residual(u_fn, dict(batch, nl_t=tt)).detach()
+        r2.append((r ** 2).mean(1).double().cpu().numpy())
+    r2 = np.concatenate(r2)
+    train = (ch_nonlocal_residual(u_fn, batch).detach() ** 2).mean().item()
+    if len(times) == len(ctx.t):
+        ctx.long["R2_t"] = r2
+    else:
+        ctx.long_tables.append(pd.DataFrame({"t": times, "R2_t": r2}))
+    dense = float(r2.mean())
+    return {"R2_dense": dense, "R2_train": train, "R2_ratio": dense / train}
 
 
 @MEASURES.register("training_curves")
@@ -325,16 +402,21 @@ def _matches(cfg, where):
 
 
 def select_runs(select, root=RUNS_ROOT):
-    """[(run_name, folder, {group/constant columns})] in selection order."""
+    """[(run_name, folder, {group/constant columns})] in selection order; a reference entry gives
+    ("reference", {case, case_overrides}, columns)."""
     out = []
     for entry in select:
+        extra = ({"group": entry["group"]} if "group" in entry else {}) | dict(entry.get("columns") or {})
+        if entry.get("reference"):
+            out.append(("reference", {"case": entry.get("case"),
+                                      "case_overrides": list(entry.get("case_overrides") or [])}, extra))
+            continue
         found = finished_runs(entry["family"], root)
         if "glob" in entry:
             patterns = [entry["glob"]] if isinstance(entry["glob"], str) else entry["glob"]
             names = sorted(n for n in found if any(fnmatch.fnmatchcase(n, p) for p in patterns))
         else:
             names = entry["run_names"]
-        extra = ({"group": entry["group"]} if "group" in entry else {}) | dict(entry.get("columns") or {})
         for name in names:
             run = found.get(name)
             if run is None:
@@ -364,10 +446,18 @@ def measure(select, measures, n_t=201, case="own", device="cpu", sort_by=None, r
     has_group = any("group" in extra for _, _, extra in runs)
     rows, longs = [], []
     for name, run, extra in runs:
-        ctx = RunContext(run, case, device, n_t)
+        if isinstance(run, dict):  # reference entry
+            ref_case = run["case"] or (None if case == "own" else case)
+            if ref_case is None:
+                raise ValueError("a reference entry needs a case (in the entry or the step)")
+            ctx = reference_context(case_config(ref_case, run["case_overrides"]), device, n_t)
+            folder = ""
+        else:
+            ctx = RunContext(run, case, device, n_t)
+            folder = repo_relative(run)
         row = {"group": extra.get("group")} if has_group else {}
         row |= {k: v for k, v in extra.items() if k != "group"}
-        row |= {"run_name": name, "run": repo_relative(run)}
+        row |= {"run_name": name, "run": folder}
         row |= measure_context(ctx, measures)
         rows.append(row)
         long = ctx.long_frame()

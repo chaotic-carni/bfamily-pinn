@@ -1,0 +1,20 @@
+# peakon1_field_nl.yaml with a taller peak (p0 = 2), T = 5.
+name: peakon_field
+id: peakon1p2
+n_peakons: 1
+q0: [0.0]
+p0: [2.0]
+b: 2.0
+period: null
+t_max: 5.0
+n_col: 128
+n_eval: 201
+n_x: 400
+x_pad: 8.0
+n_f: 3000
+col_seed: 12345    # seed of the collocation-point generator
+n_ic: 400
+n_bc: 100
+n_h1: 4000
+nl_nt: 64          # times of the nonlocal term (seed col_seed + 1)
+nl_nx: 1201        # uniform x grid of the nonlocal term over the training domain

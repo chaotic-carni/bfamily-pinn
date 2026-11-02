@@ -8,6 +8,11 @@ One row per network (newest finished run folder with that run_name in the family
 (unweighted) and weighted total of the loss config on the case batch, rel_l2_u, h1_rel_max,
 peak_pos_T and $u(x,T)$ at each x of --u-at-T. Every network's hard_ic must match the case's
 hard_ic. Run folders are only read. The sweep's `compare` step calls compare().
+
+A reference group (family None; in a sweep spec {label: <name>, reference: true}) gives one row,
+run_name `reference`: the exact solution of the case built from its RK reference
+(bpinn/diagnostics/fields.py, peakon_reference_field), with the same columns. Its loss terms are
+on the case batch; the evaluator, peak position and u(x, T) see it as a soft-IC network.
 """
 
 import argparse
@@ -19,6 +24,7 @@ from omegaconf import OmegaConf
 
 from bpinn.analysis.runs import RUNS_ROOT, latest_finished, load_config, load_network
 from bpinn.data.peakon_field import peakon_field_case, peakon_field_eval
+from bpinn.diagnostics.fields import reference_network
 from bpinn.diagnostics.loss_eval import loss_terms_of_field, peak_position
 from bpinn.losses.ch_field import model_field
 
@@ -50,7 +56,7 @@ def u_at_time(model, batch, xs, t, name="u_{x:g}_T"):
 
 def compare(device, case, loss, groups, u_at_T=(), root=RUNS_ROOT, case_overrides=()):
     """One row per network, see the module docstring. groups: list of (label, family, run_names);
-    case_overrides: key=value strings applied to the case config (e.g. "col_seed=101")."""
+    family None makes a reference group (run_names unused). case_overrides: key=value strings applied to the case config (e.g. "col_seed=101")."""
     torch.set_default_dtype(torch.float64)
     cfg = case_config(case, case_overrides)
     terms_cfg = OmegaConf.to_container(OmegaConf.load(REPO / "configs" / "loss" / f"{loss}.yaml").terms)
@@ -60,6 +66,19 @@ def compare(device, case, loss, groups, u_at_T=(), root=RUNS_ROOT, case_override
     x_max = batch["x_shift"] + batch["x_scale"]
     rows = []
     for group, family, names in groups:
+        if family is None:
+            net, ref_cfg, ref_batch = reference_network(cfg, device)
+            terms = loss_terms_of_field(net.field, batch, terms_cfg)
+            _, metrics = peakon_field_eval(net, ref_cfg, device)
+            rows.append({
+                "group": group, "run_name": "reference", "run": "",
+                **terms,
+                "rel_l2_u": metrics["rel_l2_u"], "h1_rel_max": metrics["h1_rel_max"],
+                "peak_pos_T": peak_position(net, float(cfg.t_max), x_min, x_max, batch=ref_batch),
+                **u_at_time(net, ref_batch, u_at_T, float(cfg.t_max)),
+            })
+            print(rows[-1])
+            continue
         for name in names:
             run = latest_finished(family, name, root)
             if run is None:

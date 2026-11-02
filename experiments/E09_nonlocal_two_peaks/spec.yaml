@@ -1,0 +1,385 @@
+# E09: why the first-order (nonlocal) loss still misses on two peaks. Plan and thresholds: PLAN.md.
+# Run: python -m bpinn.sweep experiments/E09_nonlocal_two_peaks/spec.yaml --jobs 1
+name: E09
+title: E09 results
+common: [family=failure_study, model=field_mlp, optim=peakon, dtype=float64, device=cuda, eval_every=100, loss=ch_nonlocal]
+
+steps:
+  # order: T9c, T9d, T9e, T9f for seed 0, then seed 1, then seed 2 (default col_seed 12345)
+  - {type: run, matrix: {k: [0]}, run_name: "E09-T9c-warm s{k}", init_from: {run_name: "E03-T6-soft s{k}"},
+     overrides: ["seed={k}", case=peakon2_field_nl]}
+  - {type: run, matrix: {k: [0]}, run_name: "E09-T9d-sep s{k}", overrides: ["seed={k}", case=peakon2sep_field_nl]}
+  - {type: run, matrix: {k: [0]}, run_name: "E09-T9e-p2h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl]}
+  - {type: run, matrix: {k: [0]}, run_name: "E09-T9f-long s{k}", overrides: ["seed={k}", case=peakon1T8_field_nl]}
+  - {type: run, matrix: {k: [1]}, run_name: "E09-T9c-warm s{k}", init_from: {run_name: "E03-T6-soft s{k}"},
+     overrides: ["seed={k}", case=peakon2_field_nl]}
+  - {type: run, matrix: {k: [1]}, run_name: "E09-T9d-sep s{k}", overrides: ["seed={k}", case=peakon2sep_field_nl]}
+  - {type: run, matrix: {k: [1]}, run_name: "E09-T9e-p2h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl]}
+  - {type: run, matrix: {k: [1]}, run_name: "E09-T9f-long s{k}", overrides: ["seed={k}", case=peakon1T8_field_nl]}
+  - {type: run, matrix: {k: [2]}, run_name: "E09-T9c-warm s{k}", init_from: {run_name: "E03-T6-soft s{k}"},
+     overrides: ["seed={k}", case=peakon2_field_nl]}
+  - {type: run, matrix: {k: [2]}, run_name: "E09-T9d-sep s{k}", overrides: ["seed={k}", case=peakon2sep_field_nl]}
+  - {type: run, matrix: {k: [2]}, run_name: "E09-T9e-p2h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl]}
+  - {type: run, matrix: {k: [2]}, run_name: "E09-T9f-long s{k}", overrides: ["seed={k}", case=peakon1T8_field_nl]}
+
+  # T9a: loss ranking, no training. 1: default points; 2: each E08 point set; 3: finer nonlocal x grid
+  - type: compare
+    name: rank
+    out: t9a_rank.csv
+    case: peakon2_field_nl
+    loss: ch_nonlocal
+    groups:
+      - {label: exact, reference: true}
+      - {label: near-true, family: failure_study, run_names: ["E03-T6-soft s0", "E03-T6-soft s1", "E03-T6-soft s2"]}
+      - {label: trained-E07, family: failure_study, run_names: ["E07-p2-soft s0", "E07-p2-soft s1", "E07-p2-soft s2"]}
+      - {label: strong-baseline, family: holden_raynaud,
+         run_names: ["peakon2_field s0", "peakon2_field s1", "peakon2_field s2", "peakon2_field s3", "peakon2_field s4"]}
+
+  - type: compare
+    matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}]
+    name: "rank-c{cs}"
+    out: "t9a_rank_c{cs}.csv"
+    case: peakon2_field_nl
+    case_overrides: ["col_seed={cs}"]
+    loss: ch_nonlocal
+    groups:
+      - {label: exact, reference: true}
+      - {label: near-true, family: failure_study, run_names: ["E03-T6-soft s0", "E03-T6-soft s1", "E03-T6-soft s2"]}
+      - {label: trained-E08, family: failure_study, run_names: ["E08-p2 j{j}"]}
+
+  - type: compare
+    name: rank-fine
+    out: t9a_rank_fine.csv
+    case: peakon2_field_nl
+    case_overrides: [nl_nx=4801]
+    loss: ch_nonlocal
+    groups:
+      - {label: exact, reference: true}
+      - {label: near-true, family: failure_study, run_names: ["E03-T6-soft s0", "E03-T6-soft s1", "E03-T6-soft s2"]}
+      - {label: trained-E07, family: failure_study, run_names: ["E07-p2-soft s0", "E07-p2-soft s1", "E07-p2-soft s2"]}
+      - {label: strong-baseline, family: holden_raynaud,
+         run_names: ["peakon2_field s0", "peakon2_field s1", "peakon2_field s2", "peakon2_field s3", "peakon2_field s4"]}
+
+  # two peaks: exact fields, T9b runs (E07, E08) and T9c, T9d, each on its own case and point set, 401 times
+  - type: measure
+    name: p2
+    out: p2.csv
+    long_out: p2_curves.csv
+    n_t: 401
+    select:
+      - {reference: true, case: peakon2_field_nl, group: exact, columns: {label: exact, col_seed: 12345, case_id: peakon2}}
+      - {reference: true, case: peakon2sep_field_nl, group: exact-sep, columns: {label: exact, col_seed: 12345, case_id: peakon2sep}}
+      - {matrix: {k: [0, 1, 2]}, group: E07-p2-soft, family: failure_study,
+         run_names: ["E07-p2-soft s{k}"], columns: {label: "s{k}", col_seed: 12345, case_id: peakon2}}
+      - {matrix: [{j: 0, cs: 101}, {j: 1, cs: 202}, {j: 2, cs: 303}], group: E08-p2, family: failure_study,
+         run_names: ["E08-p2 j{j}"], columns: {label: "j{j}", col_seed: "{cs}", case_id: peakon2}}
+      - {matrix: {k: [0, 1, 2]}, group: E09-T9c-warm, family: failure_study,
+         run_names: ["E09-T9c-warm s{k}"], columns: {label: "s{k}", col_seed: 12345, case_id: peakon2}}
+      - {matrix: {k: [0, 1, 2]}, group: E09-T9d-sep, family: failure_study,
+         run_names: ["E09-T9d-sep s{k}"], columns: {label: "s{k}", col_seed: 12345, case_id: peakon2sep}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field, total: true}
+      - {name: loss_terms, terms: [ch_nonlocal]}
+      - {name: peaks_trajectory, n_peaks: 2, min_height: 0.05, long: {q: "q{i}", h: "h{i}"}}
+      - {name: reference_trajectory, long: {q: "q{i}_ref", h: "h{i}_ref"}}
+      - {name: position_error_at, t: T, columns: [dq1_T, dq2_T]}
+      - {name: n_missing, t0: 1, t1: 7, times_column: n_times}
+      - name: peak_position
+      - {name: conservation, long: true}
+      - {name: drift_rate, quantity: E, windows: {E_rate_all: [0.5, 8], E_rate_coll: [2.5, 4],
+                                                  E_rate_pre: [0.5, 2.5], E_rate_post: [4, 8]}}
+      - {name: error_vs_time, at: [1, 2, 3, 4, 5, 6, 8]}
+      - {name: nonlocal_residual_vs_time, n_t: 401}
+      - {name: meta, keys: {wall_s: wall_s, start_rel_l2_u: init_eval.rel_l2_u, end_rel_l2_u: end_eval.rel_l2_u}}
+
+  # one peak: exact fields, E07 (T9b contrast), T9e, T9f, each on its own case, 401 times
+  - type: measure
+    name: p1
+    out: p1.csv
+    long_out: p1_curves.csv
+    n_t: 401
+    select:
+      - {reference: true, case: peakon1_field_nl, group: exact, columns: {label: exact, case_id: peakon1}}
+      - {reference: true, case: peakon1p2_field_nl, group: exact-p2h, columns: {label: exact, case_id: peakon1p2}}
+      - {reference: true, case: peakon1T8_field_nl, group: exact-T8, columns: {label: exact, case_id: peakon1T8}}
+      - {matrix: {k: [0, 1, 2]}, group: E07-p1-soft, family: failure_study,
+         run_names: ["E07-p1-soft s{k}"], columns: {label: "s{k}", case_id: peakon1}}
+      - {matrix: {k: [0, 1, 2]}, group: E09-T9e-p2h, family: failure_study,
+         run_names: ["E09-T9e-p2h s{k}"], columns: {label: "s{k}", case_id: peakon1p2}}
+      - {matrix: {k: [0, 1, 2]}, group: E09-T9f-long, family: failure_study,
+         run_names: ["E09-T9f-long s{k}"], columns: {label: "s{k}", case_id: peakon1T8}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field, total: true}
+      - {name: loss_terms, terms: [ch_nonlocal]}
+      - {name: peak_trajectory, long: {q: q_hat, h: h_hat}}
+      - {name: reference_trajectory, long: {q: q_ref, h: h_ref}}
+      - {name: height_at, t: 0, columns: [h_0]}
+      - {name: position_at, t: T, columns: [q_T]}
+      - name: peak_position
+      - {name: conservation, long: true}
+      - {name: drift_rate, quantity: E, windows: {E_rate_all: [0.5, 5]}}
+      - {name: error_vs_time, at: [1, 2, 3, 4, 5]}
+      - {name: nonlocal_residual_vs_time, n_t: 401}
+      - {name: meta, keys: {wall_s: wall_s}}
+
+  # T9c: rel L2 during training (eval every 100 steps), next to fresh E07 training
+  - type: measure
+    name: t9c-path
+    out: t9c_path.csv
+    long_out: t9c_path_curves.csv
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E09-T9c-warm, family: failure_study, run_names: ["E09-T9c-warm s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E07-p2-soft, family: failure_study, run_names: ["E07-p2-soft s{k}"]}
+    measures:
+      - {name: meta, keys: {start_rel_l2_u: init_eval.rel_l2_u, end_rel_l2_u: end_eval.rel_l2_u}}
+      - {name: training_curves, columns: [rel_l2_u], dropna: rel_l2_u}
+
+  # training curves (total of each run's own loss)
+  - type: measure
+    name: train
+    out: train.csv
+    long_out: train_curves.csv
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E09-T9c-warm, family: failure_study, run_names: ["E09-T9c-warm s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E09-T9d-sep, family: failure_study, run_names: ["E09-T9d-sep s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E09-T9e-p2h, family: failure_study, run_names: ["E09-T9e-p2h s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E09-T9f-long, family: failure_study, run_names: ["E09-T9f-long s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E07-p1-soft, family: failure_study, run_names: ["E07-p1-soft s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E07-p2-soft, family: failure_study, run_names: ["E07-p2-soft s{k}"]}
+    measures:
+      - {name: meta, keys: {wall_s: wall_s}}
+      - {name: training_curves, columns: [total], dropna: total}
+
+  - type: check
+    name: summary
+
+predictions:
+  - id: P15a
+    statement: "The exact solution scores well below the trained networks. T9a step 1: `ch_nonlocal` of `exact` vs the minimum over `trained-E07` (`ratio` = exact / min), threshold: `ratio` $\\leq 0.2$"
+    data:
+      csv: t9a_rank.csv
+      query: 'group in ["exact", "trained-E07"]'
+      assign: {all: 1}
+      groupby: all
+      agg:
+        exact: [first, ch_nonlocal, 'group == "exact"']
+        min_trained: [min, ch_nonlocal, 'group == "trained-E07"']
+        n_trained: [count, ch_nonlocal, 'group == "trained-E07"']
+      post: {ratio: "exact / min_trained"}
+    expect_rows: 1
+    show: [exact, min_trained, n_trained, ratio]
+    formats: {exact: .3e, min_trained: .3e, ratio: .4f}
+    rule: {name: all_lt, column: ratio, threshold: 0.2}
+
+  - id: P15b
+    statement: "Between the training times the equation holds as well as at them (no sampling gap in $t$). T9b `R2_ratio` = `R2_dense` (401 uniform times) / `R2_train` (the 64 training times), all 6 two-peak runs (`E07-p2-soft`, `E08-p2`), threshold: all $<3$"
+    data: {csv: p2.csv, query: 'group in ["E07-p2-soft", "E08-p2"]'}
+    expect_rows: 6
+    show: [group, run_name, col_seed, R2_dense, R2_train, R2_ratio]
+    formats: {R2_dense: .3e, R2_train: .3e, R2_ratio: .4f}
+    rule: {name: all_lt, column: R2_ratio, threshold: 3}
+
+  - id: P15c
+    statement: "A finer $x$ grid does not change the trained networks' loss (no sampling gap in $x$). T9a step 3 (`nl_nx` 4801) vs step 1 (1201), `ch_nonlocal` per `trained-E07` run (`ratio` = 4801 / 1201), threshold: `ratio` within $[0.5, 2]$ for all 3"
+    data:
+      concat:
+        - {csv: t9a_rank.csv, assign: {grid: base}}
+        - {csv: t9a_rank_fine.csv, assign: {grid: fine}}
+      query: 'group == "trained-E07"'
+      groupby: run_name
+      agg:
+        nl_1201: [first, ch_nonlocal, 'grid == "base"']
+        nl_4801: [first, ch_nonlocal, 'grid == "fine"']
+      post: {ratio: "nl_4801 / nl_1201"}
+    expect_rows: 3
+    show: [run_name, nl_1201, nl_4801, ratio]
+    formats: {nl_1201: .3e, nl_4801: .3e, ratio: .4f}
+    rule:
+      name: all_of
+      rules:
+        - {name: all_gt, column: ratio, threshold: 0.5}
+        - {name: all_lt, column: ratio, threshold: 2}
+
+  - id: P15d
+    statement: "The closest approach does not create the energy loss. T9b `E_rate_coll` ($[2.5,4]$) / `E_rate_all` ($[0.5,8]$), all 6 two-peak runs (`E07-p2-soft`, `E08-p2`), threshold: all $<2$"
+    data:
+      csv: p2.csv
+      query: 'group in ["E07-p2-soft", "E08-p2"]'
+      derive: {coll_ratio: "E_rate_coll / E_rate_all"}
+    expect_rows: 6
+    show: [group, run_name, col_seed, E_rate_all, E_rate_pre, E_rate_coll, E_rate_post, coll_ratio]
+    formats: {E_rate_all: .4f, E_rate_pre: .4f, E_rate_coll: .4f, E_rate_post: .4f, coll_ratio: .4f}
+    rule: {name: all_lt, column: coll_ratio, threshold: 2}
+
+  - id: P15e
+    statement: "Started near the truth, training stays near it at a lower loss than fresh training (path, C2). T9c final `rel_l2_u` and `nl_total` $=$ `ch_nonlocal` + `ch_ic` + `ch_bc`, threshold: all 3 `rel_l2_u` $<0.10$ and `nl_total` $<$ min over `E07-p2-soft`"
+    data:
+      csv: p2.csv
+      query: 'group in ["E09-T9c-warm", "E07-p2-soft"]'
+      derive: {nl_total: "ch_nonlocal + ch_ic + ch_bc"}
+    expect_rows: 6
+    show: [group, run_name, rel_l2_u, start_rel_l2_u, nl_total, ch_nonlocal, ch_ic, ch_bc]
+    formats: {rel_l2_u: .4f, start_rel_l2_u: .4f, nl_total: .3e, ch_nonlocal: .3e, ch_ic: .3e, ch_bc: .3e}
+    rule:
+      name: all_of
+      rules:
+        - {name: all_lt, column: rel_l2_u, threshold: 0.10, where: 'group == "E09-T9c-warm"'}
+        - {name: all_lt, column: nl_total, where: 'group == "E09-T9c-warm"',
+           threshold: {agg: min, column: nl_total, where: 'group == "E07-p2-soft"'}}
+
+  - id: P15f
+    statement: "Two peaks that never meet lose energy and accuracy like the interacting pair (interaction not needed). T9d mean `rel_l2_u` and mean `E_drift` vs the `E07-p2-soft` means, threshold: T9d mean `rel_l2_u` $\\geq 0.5\\times$ E07 mean and T9d mean `E_drift` $\\geq 0.5\\times$ E07 mean"
+    data: {csv: p2.csv, query: 'group in ["E09-T9d-sep", "E07-p2-soft"]'}
+    expect_rows: 6
+    show: [group, run_name, rel_l2_u, E_drift, E0_rel]
+    formats: {rel_l2_u: .4f, E_drift: .4f, E0_rel: .4f}
+    rule:
+      name: all_of
+      rules:
+        - {name: mean_ratio_ge, column: rel_l2_u, a: 'group == "E09-T9d-sep"', b: 'group == "E07-p2-soft"', k: 0.5}
+        - {name: mean_ratio_ge, column: E_drift, a: 'group == "E09-T9d-sep"', b: 'group == "E07-p2-soft"', k: 0.5}
+
+  - id: P15g
+    statement: "A taller single peak loses more energy (height, C5). T9e mean `E_drift` vs the `E07-p1-soft` mean, threshold: T9e $\\geq 2\\times$ E07-p1"
+    data: {csv: p1.csv, query: 'group in ["E09-T9e-p2h", "E07-p1-soft"]'}
+    expect_rows: 6
+    show: [group, run_name, E_drift, E0_rel, rel_l2_u]
+    formats: {E_drift: .4f, E0_rel: .4f, rel_l2_u: .4f}
+    rule: {name: mean_ratio_ge, column: E_drift, a: 'group == "E09-T9e-p2h"', b: 'group == "E07-p1-soft"', k: 2}
+
+  - id: P15h
+    statement: "Duration alone is not the cause (C6). T9f final `rel_l2_u` and `E_drift`, threshold: all 3 `rel_l2_u` $<0.05$ and `E_drift` $<0.03$"
+    data: {csv: p1.csv, query: 'group == "E09-T9f-long"'}
+    expect_rows: 3
+    show: [group, run_name, rel_l2_u, E_drift, q_T]
+    formats: {rel_l2_u: .4f, E_drift: .4f, q_T: .4f}
+    rule:
+      name: all_of
+      rules:
+        - {name: all_lt, column: rel_l2_u, threshold: 0.05}
+        - {name: all_lt, column: E_drift, threshold: 0.03}
+
+tables:
+  - title: "T9a step 1: loss ranking on peakon2_field_nl (default points, nl_nx 1201), loss ch_nonlocal; nl_total = ch_nonlocal + ch_ic + ch_bc"
+    data: {csv: t9a_rank.csv, derive: {nl_total: "ch_nonlocal + ch_ic + ch_bc"}}
+    columns: [group, run_name, ch_nonlocal, ch_ic, ch_bc, nl_total, rel_l2_u, h1_rel_max, peak_pos_T]
+    formats: {ch_nonlocal: .3e, ch_ic: .3e, ch_bc: .3e, nl_total: .3e, rel_l2_u: .4f, h1_rel_max: .4f, peak_pos_T: .4f}
+  - title: "T9a step 2: loss ranking on each E08 point set (case.col_seed), loss ch_nonlocal"
+    data:
+      concat:
+        - {csv: t9a_rank_c101.csv, assign: {col_seed: 101}}
+        - {csv: t9a_rank_c202.csv, assign: {col_seed: 202}}
+        - {csv: t9a_rank_c303.csv, assign: {col_seed: 303}}
+      derive: {nl_total: "ch_nonlocal + ch_ic + ch_bc"}
+    columns: [col_seed, group, run_name, ch_nonlocal, ch_ic, ch_bc, nl_total, rel_l2_u, peak_pos_T]
+    formats: {ch_nonlocal: .3e, ch_ic: .3e, ch_bc: .3e, nl_total: .3e, rel_l2_u: .4f, peak_pos_T: .4f}
+  - title: "T9a step 3: loss ranking with the finer nonlocal grid (nl_nx 4801), loss ch_nonlocal"
+    data: {csv: t9a_rank_fine.csv, derive: {nl_total: "ch_nonlocal + ch_ic + ch_bc"}}
+    columns: [group, run_name, ch_nonlocal, ch_ic, ch_bc, nl_total, rel_l2_u]
+    formats: {ch_nonlocal: .3e, ch_ic: .3e, ch_bc: .3e, nl_total: .3e, rel_l2_u: .4f}
+  - title: "two peaks (each on its own case and point set, 401 times): accuracy, losses, peaks; nl_total = ch_nonlocal + ch_ic + ch_bc"
+    data: {csv: p2.csv, derive: {nl_total: "ch_nonlocal + ch_ic + ch_bc"}}
+    columns: [group, run_name, case_id, col_seed, rel_l2_u, h1_rel_max, start_rel_l2_u, end_rel_l2_u, ch_pde, ch_ic, ch_bc,
+              ch_nonlocal, nl_total, dq1_T, dq2_T, n_missing, n_times, peak_pos_T, wall_s]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, start_rel_l2_u: .4f, end_rel_l2_u: .4f, ch_pde: .3e, ch_ic: .3e,
+              ch_bc: .3e, ch_nonlocal: .3e, nl_total: .3e, dq1_T: .4f, dq2_T: .4f, peak_pos_T: .4f, wall_s: .0f}
+  - title: "two peaks: time-resolved measures (error at chosen times, nonlocal residual at dense vs training times, energy rates)"
+    data: {csv: p2.csv}
+    columns: [group, run_name, err_t1, err_t2, err_t3, err_t4, err_t5, err_t6, err_t8, R2_dense, R2_train, R2_ratio,
+              E0_rel, E_drift, M_drift, E_rate_all, E_rate_pre, E_rate_coll, E_rate_post]
+    formats: {err_t1: .4f, err_t2: .4f, err_t3: .4f, err_t4: .4f, err_t5: .4f, err_t6: .4f, err_t8: .4f,
+              R2_dense: .3e, R2_train: .3e, R2_ratio: .4f, E0_rel: .4f, E_drift: .4f, M_drift: .4f,
+              E_rate_all: .4f, E_rate_pre: .4f, E_rate_coll: .4f, E_rate_post: .4f}
+  - title: "one peak (each on its own case, 401 times): accuracy, losses, peak; nl_total = ch_nonlocal + ch_ic + ch_bc"
+    data: {csv: p1.csv, derive: {nl_total: "ch_nonlocal + ch_ic + ch_bc"}}
+    columns: [group, run_name, case_id, rel_l2_u, h1_rel_max, ch_pde, ch_ic, ch_bc, ch_nonlocal, nl_total,
+              h_0, q_T, peak_pos_T, wall_s]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e, ch_nonlocal: .3e, nl_total: .3e,
+              h_0: .4f, q_T: .4f, peak_pos_T: .4f, wall_s: .0f}
+  - title: "one peak: time-resolved measures"
+    data: {csv: p1.csv}
+    columns: [group, run_name, err_t1, err_t2, err_t3, err_t4, err_t5, R2_dense, R2_train, R2_ratio,
+              E0_rel, E_drift, M_drift, E_rate_all]
+    formats: {err_t1: .4f, err_t2: .4f, err_t3: .4f, err_t4: .4f, err_t5: .4f, R2_dense: .3e, R2_train: .3e,
+              R2_ratio: .4f, E0_rel: .4f, E_drift: .4f, M_drift: .4f, E_rate_all: .4f}
+  - title: "T9c: rel L2 at the start (init_eval) and end (end_eval) of training"
+    data: {csv: t9c_path.csv}
+    columns: [group, run_name, start_rel_l2_u, end_rel_l2_u]
+    formats: {start_rel_l2_u: .4f, end_rel_l2_u: .4f}
+
+plots:
+  - out: p2_error_vs_time.png
+    data: {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: err_t
+    panels: group
+    group: run_name
+  - out: p2_energy.png
+    data: {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: p2_residual_vs_time.png
+    data: {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: R2_t
+    panels: group
+    group: run_name
+    logy: true
+  - out: p2_positions.png
+    data: {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [q1, q2]
+    panels: group
+    group: run_name
+    ref: {q1: q1_ref, q2: q2_ref}
+  - out: p2_heights.png
+    data: {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [h1, h2]
+    panels: group
+    group: run_name
+    ref: {h1: h1_ref, h2: h2_ref}
+  - out: p1_error_vs_time.png
+    data: {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: err_t
+    panels: group
+    group: run_name
+  - out: p1_energy.png
+    data: {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: p1_residual_vs_time.png
+    data: {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: R2_t
+    panels: group
+    group: run_name
+    logy: true
+  - out: p1_trajectories.png
+    data: {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [q_hat, h_hat]
+    panels: group
+    group: run_name
+    ref: {q_hat: q_ref, h_hat: h_ref}
+  - out: t9c_rel_l2_vs_step.png
+    data: {csv: t9c_path_curves.csv, merge: {csv: t9c_path.csv, by: run_name, columns: [group]}}
+    x: step
+    y: rel_l2_u
+    panels: group
+    group: run_name
+    logy: true
+  - out: train_curves.png
+    data: {csv: train_curves.csv, merge: {csv: train.csv, by: run_name, columns: [group]}}
+    x: step
+    y: total
+    panels: group
+    group: run_name
+    logy: true

@@ -123,6 +123,12 @@ def _x_plot(case_cfg, ref):
     return np.linspace(float(ref.q.min()) - 4.0, float(ref.q.max()) + 4.0, case_cfg.n_x)
 
 
+def eval_x_grid(case_cfg):
+    """The evaluator's x grid of rel_l2_u (reference extent over its n_eval times, +- 4)."""
+    _, _, ref = _reference(case_cfg, np.linspace(0.0, case_cfg.t_max, case_cfg.n_eval))
+    return _x_plot(case_cfg, ref)
+
+
 @EVALUATORS.register("peakon_field")
 def peakon_field_eval(model, case_cfg, device):
     """Compare u(x, t) of the field PINN with the reconstructed reference wave.

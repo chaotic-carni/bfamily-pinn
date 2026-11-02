@@ -29,9 +29,9 @@ bfamily-pinn/
 │   │   ├── peakons.py            ODE-PINN peakon case and evaluator
 │   │   └── peakon_field.py       field-PINN peakon case (optional n_data points, col_seed), evaluator (chunked network pass), tracker
 │   ├── diagnostics/              measurements of given fields or saved networks, no training
-│   │   ├── fields.py             analytic fields (FIELDS registry): smoothed travelling peakon, Gaussian control, peakon sum
+│   │   ├── fields.py             analytic fields (FIELDS registry): smoothed travelling peakon, Gaussian control, peakon sum; exact reference field, FieldNetwork
 │   │   ├── field_scan.py         loss terms and related quantities of a field family over a parameter grid
-│   │   ├── loss_compare.py       loss of saved networks on a chosen case / loss config
+│   │   ├── loss_compare.py       loss of saved networks (and of the exact field: reference group) on a chosen case / loss config
 │   │   ├── conservation.py       mass and energy integrals M(t), E(t)
 │   │   ├── loss_eval.py          loss terms of a field, dense-grid residual, travelling-wave integral, peak position
 │   │   └── trajectory.py         peak position and height over time (highest peak, or the n highest local maxima)
@@ -49,7 +49,7 @@ bfamily-pinn/
 ├── configs/
 │   ├── config.yaml               defaults and top-level settings (seed, dtype, init_from, eval_every, ...)
 │   ├── family/                   holden_raynaud, sandbox, failure_study
-│   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (fit by data), *_field_nl[_hard] (nonlocal grid), toy_sin
+│   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (fit by data), *_field_nl[_hard] (nonlocal grid), peakon2sep / peakon1p2 / peakon1T8 _field_nl (other peakon data), toy_sin
 │   ├── model/                    mlp, field_mlp, ode_pinn
 │   ├── loss/                     toy, peakon_ode, peakon_ode_H, ch_field, ch_field_hard, ch_nonlocal, ch_nonlocal_hard, field_data
 │   └── optim/                    adam, lbfgs, adam_lbfgs, peakon, peakon_long (3x the peakon iterations)
@@ -65,7 +65,8 @@ bfamily-pinn/
 │   ├── E05_depth/                network depth 2 and 8 on one and two peaks (same layout as E01)
 │   ├── E06_points/               key conditions of E01–E05 retrained on three new collocation point sets (same layout as E01)
 │   ├── E07_nonlocal/             the first-order (nonlocal) CH loss ch_nonlocal on one and two peaks (same layout as E01)
-│   └── E08_nonlocal_points/      the soft-IC ch_nonlocal runs retrained on the three E06 point sets (same layout as E01)
+│   ├── E08_nonlocal_points/      the soft-IC ch_nonlocal runs retrained on the three E06 point sets (same layout as E01)
+│   └── E09_nonlocal_two_peaks/   why ch_nonlocal misses on two peaks: loss ranking, time-resolved measures, warm start, separated / taller / longer peaks (same layout as E01)
 ├── reports/holden_raynaud/       summary tables and figures of the holden_raynaud family
 ├── tests/                        pytest suite (section 10)
 └── docs/STRUCTURE.md             this document
@@ -165,7 +166,7 @@ The config only contains names (`model: ode_pinn`, `loss term: peakon_ode`). A *
 | `LOSSES` | `bpinn/losses/registry.py` | `toy_ode`, `toy_ic`, `peakon_ode`, `peakon_momentum`, `peakon_hamiltonian`, `ch_pde`, `ch_ic`, `ch_bc`, `field_data` |
 | `OPTIMIZERS` | `bpinn/optim/registry.py` | `adam`, `lbfgs` |
 | `FIELDS` | `bpinn/diagnostics/fields.py` | `peakon_field`, `gaussian_field`, `peakon_sum_field` |
-| `MEASURES` | `bpinn/analysis/measure.py` | `meta`, `evaluator`, `loss_terms`, `u_at`, `peak_position`, `peak_trajectory`, `peaks_trajectory`, `position_at`, `height_at`, `position_error_at`, `reference_trajectory`, `mean_speed`, `mean_height`, `speed_height_error`, `n_missing`, `conservation`, `training_curves` |
+| `MEASURES` | `bpinn/analysis/measure.py` | `meta`, `evaluator`, `loss_terms`, `u_at`, `peak_position`, `peak_trajectory`, `peaks_trajectory`, `position_at`, `height_at`, `position_error_at`, `reference_trajectory`, `mean_speed`, `mean_height`, `speed_height_error`, `n_missing`, `conservation`, `drift_rate`, `error_vs_time`, `nonlocal_residual_vs_time`, `training_curves` |
 | `RULES` | `bpinn/analysis/check.py` | `all_lt`, `all_gt`, `mean_ratio_ge`, `monotone`, `within_range_of`, `argmin_within`, `equal_to_decimals`, `all_of`, `any_of` |
 
 A component registers itself with a decorator:
@@ -227,6 +228,10 @@ Training never needs to know which model, case or loss it is running.
 **Nonlocal loss (`ch_nonlocal`).** The expanded CH equation is $(1-\partial_x^2)$ applied to the first-order nonlocal form
 $$R=u_t+uu_x+P_x=0,\qquad P=G*\Big(u^2+\tfrac12u_x^2\Big),\quad G(x)=\tfrac12e^{-|x|},\qquad P_x(x)=\int-\tfrac12\,\mathrm{sgn}(x-y)\,e^{-|x-y|}\Big(u^2+\tfrac12u_x^2\Big)(y)\,dy,$$
 valid for $H^1$ solutions, peakons included, and needing only first derivatives. The term `ch_nonlocal` (`bpinn/losses/ch_field.py`: `ch_nonlocal_residual`, `ch_nonlocal_of_field`) is the mean of $R^2$ on a uniform $x$ grid at a set of times; $u$, $u_t$, $u_x$ by autograd. $P_x$ at the grid nodes is $W f$ with $f=u^2+\tfrac12u_x^2$ on the grid and $W$ from `nonlocal_weights`: product integration, i.e. $f$ replaced by its piecewise-linear interpolant and every cell integrated exactly against the kernel (the kernel's jump at $y=x_i$ falls on a node, so on each cell it is one exponential). The integral is over the training domain only. Batch keys, added only when the case sets `nl_nt > 0` (default 0, batches unchanged): `nl_t` (`nl_nt` times uniform in $[0,T]$, generator seed `col_seed + 1`), `nl_x` (`nl_nx` uniform points over the training domain), `nl_w` (the `nl_nx` $\times$ `nl_nx` weights). The `*_field_nl[_hard]` cases are the field cases plus `nl_nt: 64`, `nl_nx: 1201` (same `id`, same collocation points); losses `ch_nonlocal` ($R$, IC, BC) and `ch_nonlocal_hard` ($R$, BC).
+
+**Other peakon data (`_field_nl`).** Copies of a `_field_nl` case with a new `id`: `peakon2sep_field_nl` (`p0: [0.5, 2.0]`, the tall peak in front, so the peaks move apart; gap $q_2-q_1\geq4$ over $[0,8]$), `peakon1p2_field_nl` (`p0: [2.0]`, $T=5$), `peakon1T8_field_nl` (`p0: [1.0]`, $T=8$).
+
+**Exact reference field.** `fields.peakon_reference_field(q0, p0, b)` is the multipeakon solution $u=\sum_ip_i(t)e^{-|x-q_i(t)|}$, with $q_i,p_i$ from the RK solver at every distinct input time and linear in $t$ around it (slope from the peakon ODEs), so the value and $u_t$ by autograd are exact at every point. `FieldNetwork` wraps a field as a network of the field PINN (it takes the case's normalised inputs), and `reference_network(case_cfg, device)` gives the exact solution of a case that way, on the case with `hard_ic` false. In a `compare` step a group `{label, reference: true}` adds one row (`run_name` `reference`) with the same columns, its loss terms on the case batch; in a `measure` step a `select` entry `{reference: true, case, [case_overrides], group, columns}` adds one row measured like a network (no `meta.json`, so `meta` columns are NaN).
 
 ---
 
@@ -292,6 +297,7 @@ The ODE right-hand side is written once, in PyTorch, and used both by the refere
 - building blocks: derivatives, model shapes, loss rules (no empty list, no negative weights);
 - physics: hand-computed values, energy conservation, the paper's numbers;
 - the field evaluator: the chunked network pass equals the one-batch version (`test_evaluator.py`);
+- the exact reference field and the time-resolved measures (`test_reference_and_time_measures.py`): the compare reference group on two peakons equals the exact two-peakon value, `error_vs_time` is 0 on the reference and combines to `rel_l2_u`, `nonlocal_residual_vs_time` on exact and wrong-speed peakons, `drift_rate` on a linear quantity, measure reference entries, the new peakon cases;
 - the nonlocal term (`test_nonlocal.py`): exact one and two peakons, wrong speeds ($\int R^2dx\approx(s-1)^2$), sharper peaks give lower residual, $(1-\partial_x^2)R$ equals the strong residual on a Gaussian, quadrature exact for piecewise-linear $f$, default batches unchanged;
 - the full pipeline: a short run from the command line writes every file; a forced failure is recorded as failed; archive and undo work;
 - diagnostics: residual and loss of analytic fields, peak tracking (`test_trajectory.py`), conservation (`test_conservation.py`), loss comparison (`test_loss_compare.py`), field scan (`test_field_scan.py`);
@@ -361,7 +367,7 @@ and check on it with `cat experiments/<name>/results/STATUS.md` or `tail -n 30 e
 |---|---|---|
 | `run` | one training run | `run_name`, `overrides` (Hydra, after `common`), optional `init_from: {run_name, family}`, `note` |
 | `scan` | `diagnostics/field_scan.py`: a `FIELDS` family over a grid | `name`, `out`, `case`, `field`, `grid`, `quantities` (`loss_terms`, `dense_pde`, `travelling_I`, `n_strip`), `fixed`, `device` (default cpu), `case_overrides` |
-| `compare` | `diagnostics/loss_compare.py` | `name`, `out`, `case`, `loss`, `groups: [{label, family, run_names}]`, `u_at_T`, `case_overrides` |
+| `compare` | `diagnostics/loss_compare.py` | `name`, `out`, `case`, `loss`, `groups: [{label, family, run_names}` or `{label, reference: true}]`, `u_at_T`, `case_overrides` |
 | `measure` | `analysis/measure.py` | `name`, `out`, `long_out`, `select`, `measures`, `n_t` (time grid on $[0,T]$, default 201), `case` (`own` or a case name), `sort_by` |
 | `check` | `analysis/check.py`: `predictions`, `tables` and `plots` → `RESULTS.md` | `name` |
 
@@ -384,6 +390,9 @@ and check on it with `cat experiments/<name>/results/STATUS.md` or `tail -n 30 e
 | `reference_trajectory` {long} | none; the exact $q_i(t)$ (RK) and tip heights $u(q_i,t)$ into the long table (default `q_ref{i}`, `h_ref{i}`) |
 | `n_missing` {column, t0, t1, times_column} | times with a peak missing, counting only times in $[t_0,t_1]$ (default all); `times_column` adds the number of times in the window |
 | `conservation` {n, long} | `M0_rel`, `E0_rel` (relative to exact), `M_drift`, `E_drift`; `long` adds $M$, $E$ |
+| `drift_rate` {windows: {column: [t0, t1]}, quantity} | $(Q(t_0)-Q(t_1))/(t_1-t_0)$ of $Q$ = `E` (default) or `M` from a `conservation` measure before it |
+| `error_vs_time` {at, column} | none, or `err_t{t}` at the times in `at`; long `err_t`: $\|\hat u(\cdot,t)-u(\cdot,t)\|_{L^2}/\|u(\cdot,t)\|_{L^2}$ on the evaluator's $x$ grid at each grid time (over the evaluator's times it combines to `rel_l2_u`) |
+| `nonlocal_residual_vs_time` {n_t, chunk} | `R2_dense` (mean $R^2$ of `ch_nonlocal` over n_t uniform times, default the grid), `R2_train` (over the batch's `nl_t`), `R2_ratio`; long `R2_t` (own long table if n_t differs from the grid) |
 | `training_curves` {columns, dropna} | rows of `metrics.csv` into the long table |
 
 **Predictions.** Each has `id`, `statement`, `data`, `rule`, and optionally `show`, `formats`, `expect_rows` and `report`. The verdict is PASS, FAIL or MISSING: MISSING when the rule has no rows to judge or the row count differs from `expect_rows`.
@@ -639,6 +648,14 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 ---
 
 ## Changelog
+
+**2026-11-02: E09: time-resolved measures, reference group in compare, new peakon cases, spec and plan**
+- Exact reference field (`bpinn/diagnostics/fields.py`): `peakon_reference_field` (RK solution at every input time, exact value and $u_t$), `FieldNetwork` (a field in the place of a network), `reference_network`.
+- `compare`: reference group `{label, reference: true}` (`run_name` `reference`, same columns). `measure`: `select` entries `{reference: true, case, [case_overrides]}`; `FieldContext` takes an optional batch and device.
+- Measures `error_vs_time` (per-time rel $L^2$ on the evaluator's $x$ grid, `peakon_field.eval_x_grid`), `nonlocal_residual_vs_time` (`R2_t`, `R2_dense`, `R2_train`, `R2_ratio`), `drift_rate` (rate of loss of $E$ or $M$ over windows; `conservation` now keeps its series on the context).
+- Cases `peakon2sep_field_nl`, `peakon1p2_field_nl`, `peakon1T8_field_nl`.
+- `tests/test_reference_and_time_measures.py`. E07 and E08 regenerate with unchanged verdicts.
+- `experiments/E09_nonlocal_two_peaks/`: `PLAN.md` and `spec.yaml`.
 
 **2026-10-30: Release 0.2.0: failure study E01-E08, generic engine, nonlocal loss**
 - Generic experiment engine: `python -m bpinn.sweep` runs an experiment's `spec.yaml` (steps run, scan, compare, measure, check; registries for measures and rules), so experiments are data, not code.
