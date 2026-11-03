@@ -106,12 +106,13 @@ class FieldNetwork(torch.nn.Module):
 
 def reference_network(case_cfg, device):
     """(network, case config, batch) of the exact solution of a peakon_field case: the case's RK
-    reference as a FieldNetwork, on the case with hard_ic false (the field is u itself)."""
+    reference as a FieldNetwork, on the case with hard_ic false and field_rep u (the field is u
+    itself)."""
     from omegaconf import OmegaConf
 
     from bpinn.data.peakon_field import peakon_field_case
 
-    cfg = OmegaConf.merge(case_cfg, {"hard_ic": False})
+    cfg = OmegaConf.merge(case_cfg, {"hard_ic": False, "field_rep": "u"})
     batch = peakon_field_case(cfg, device)
     field = peakon_reference_field(list(cfg.q0), list(cfg.p0), float(cfg.b))
     return FieldNetwork(field, batch), cfg, batch

@@ -1,0 +1,8 @@
+# ch_nonlocal.yaml with initial-condition weight 10 (a strong pull towards u0). Needs a case with nl_nt > 0.
+terms:
+  - name: ch_nonlocal
+    weight: 1.0
+  - name: ch_ic
+    weight: 10.0
+  - name: ch_bc
+    weight: 1.0

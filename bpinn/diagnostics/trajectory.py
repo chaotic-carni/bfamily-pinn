@@ -5,6 +5,18 @@ import numpy as np
 import torch
 
 from bpinn.diagnostics.loss_eval import as_field
+from bpinn.losses.ch_field import field_u_grid, ut_rep
+
+
+def _rows(model, batch, u_fn, x, times):
+    """u(., t) on x (n, 1) for each time, in order. A network with the u_t representation is
+    evaluated on the whole grid at once (field_u_grid); otherwise one time at a time."""
+    if isinstance(model, torch.nn.Module) and ut_rep(batch):
+        yield from field_u_grid(model, x, times, batch)[0]
+        return
+    with torch.no_grad():
+        for t in times:
+            yield u_fn(x, torch.full_like(x, float(t)))[:, 0]
 
 
 def peak_trajectory(model, batch, t_grid, x_min, x_max, n=20001):
@@ -14,12 +26,10 @@ def peak_trajectory(model, batch, t_grid, x_min, x_max, n=20001):
     u_fn, dtype, device = as_field(model, batch)
     x = torch.linspace(x_min, x_max, n, dtype=dtype, device=device).reshape(-1, 1)
     q, h = [], []
-    with torch.no_grad():
-        for t in np.asarray(t_grid, dtype=float):
-            u = u_fn(x, torch.full_like(x, float(t)))[:, 0]
-            i = torch.argmax(u)
-            q.append(x[i, 0].item())
-            h.append(u[i].item())
+    for u in _rows(model, batch, u_fn, x, np.asarray(t_grid, dtype=float)):
+        i = torch.argmax(u)
+        q.append(x[i, 0].item())
+        h.append(u[i].item())
     return np.array(q), np.array(h)
 
 
@@ -39,18 +49,16 @@ def peaks_trajectory(model_or_field, batch, t_grid, x_min, x_max, n_peaks, n=400
     times = np.asarray(t_grid, dtype=float)
     q = np.full((len(times), n_peaks), np.nan)
     h = np.full((len(times), n_peaks), np.nan)
-    with torch.no_grad():
-        for k, t in enumerate(times):
-            u = u_fn(x, torch.full_like(x, float(t)))[:, 0]
-            inner = torch.nonzero((u[1:-1] > u[:-2]) & (u[1:-1] > u[2:]))[:, 0] + 1
-            if min_height > 0:
-                inner = inner[u[inner] >= min_height]
-                if len(inner) == 0:
-                    continue
-            elif len(inner) < n_peaks:
+    for k, u in enumerate(_rows(model_or_field, batch, u_fn, x, times)):
+        inner = torch.nonzero((u[1:-1] > u[:-2]) & (u[1:-1] > u[2:]))[:, 0] + 1
+        if min_height > 0:
+            inner = inner[u[inner] >= min_height]
+            if len(inner) == 0:
                 continue
-            top = inner[torch.topk(u[inner], min(n_peaks, len(inner))).indices]
-            top = torch.sort(top).values               # grid index order = position order
-            q[k, :len(top)] = x[top, 0].cpu().numpy()
-            h[k, :len(top)] = u[top].cpu().numpy()
+        elif len(inner) < n_peaks:
+            continue
+        top = inner[torch.topk(u[inner], min(n_peaks, len(inner))).indices]
+        top = torch.sort(top).values               # grid index order = position order
+        q[k, :len(top)] = x[top, 0].cpu().numpy()
+        h[k, :len(top)] = u[top].cpu().numpy()
     return q, h

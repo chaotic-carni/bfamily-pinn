@@ -27,19 +27,19 @@ bfamily-pinn/
 │   │   ├── registry.py           CASES, EVALUATORS, TRACKERS
 │   │   ├── toy.py                toy ODE case
 │   │   ├── peakons.py            ODE-PINN peakon case and evaluator
-│   │   └── peakon_field.py       field-PINN peakon case (optional n_data points, col_seed), evaluator (chunked network pass), tracker
+│   │   └── peakon_field.py       field-PINN peakon case (optional n_data points, col_seed, nl_times, field_rep), evaluator (chunked network pass), tracker
 │   ├── diagnostics/              measurements of given fields or saved networks, no training
 │   │   ├── fields.py             analytic fields (FIELDS registry): smoothed travelling peakon, Gaussian control, peakon sum; exact reference field, FieldNetwork
 │   │   ├── field_scan.py         loss terms and related quantities of a field family over a parameter grid
 │   │   ├── loss_compare.py       loss of saved networks (and of the exact field: reference group) on a chosen case / loss config
 │   │   ├── conservation.py       mass and energy integrals M(t), E(t)
-│   │   ├── loss_eval.py          loss terms of a field, dense-grid residual, travelling-wave integral, peak position
+│   │   ├── loss_eval.py          loss terms of a field (ch_pde chunked for the u_t representation), dense-grid residual, travelling-wave integral, peak position
 │   │   └── trajectory.py         peak position and height over time (highest peak, or the n highest local maxima)
 │   ├── losses/
 │   │   ├── registry.py           LOSSES
 │   │   ├── toy.py                toy ODE terms
 │   │   ├── peakon.py             ODE-PINN terms
-│   │   └── ch_field.py           field-PINN terms (ch_pde, ch_nonlocal, ch_ic, ch_bc, field_data) and the CH residuals
+│   │   └── ch_field.py           field-PINN terms (ch_pde, ch_nonlocal, ch_ic, ch_bc, field_data), the CH residuals, the u and u_t representations (field_u, field_u_grid)
 │   ├── models/                   registry, build_model, MLP, ODE-PINN
 │   ├── optim/                    OPTIMIZERS registry and builders (adam, lbfgs)
 │   ├── physics/                  peakon ODEs, periodic version, projection, exact solutions, H^1 norms
@@ -51,7 +51,7 @@ bfamily-pinn/
 │   ├── family/                   holden_raynaud, sandbox, failure_study
 │   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (fit by data), *_field_nl[_hard] (nonlocal grid), peakon2sep / peakon1p2 / peakon1T8 _field_nl (other peakon data), toy_sin
 │   ├── model/                    mlp, field_mlp, ode_pinn
-│   ├── loss/                     toy, peakon_ode, peakon_ode_H, ch_field, ch_field_hard, ch_nonlocal, ch_nonlocal_hard, field_data
+│   ├── loss/                     toy, peakon_ode, peakon_ode_H, ch_field, ch_field_hard, ch_nonlocal, ch_nonlocal_hard, ch_nonlocal_ic10 (IC weight 10), field_data
 │   └── optim/                    adam, lbfgs, adam_lbfgs, peakon, peakon_long (3x the peakon iterations)
 ├── experiments/                  one folder per experiment, data only (section 13)
 │   ├── E01_ch_peakon/            failure study of the field PINN on the CH peakon
@@ -166,7 +166,7 @@ The config only contains names (`model: ode_pinn`, `loss term: peakon_ode`). A *
 | `LOSSES` | `bpinn/losses/registry.py` | `toy_ode`, `toy_ic`, `peakon_ode`, `peakon_momentum`, `peakon_hamiltonian`, `ch_pde`, `ch_ic`, `ch_bc`, `field_data` |
 | `OPTIMIZERS` | `bpinn/optim/registry.py` | `adam`, `lbfgs` |
 | `FIELDS` | `bpinn/diagnostics/fields.py` | `peakon_field`, `gaussian_field`, `peakon_sum_field` |
-| `MEASURES` | `bpinn/analysis/measure.py` | `meta`, `evaluator`, `loss_terms`, `u_at`, `peak_position`, `peak_trajectory`, `peaks_trajectory`, `position_at`, `height_at`, `position_error_at`, `reference_trajectory`, `mean_speed`, `mean_height`, `speed_height_error`, `n_missing`, `conservation`, `drift_rate`, `error_vs_time`, `nonlocal_residual_vs_time`, `training_curves` |
+| `MEASURES` | `bpinn/analysis/measure.py` | `meta`, `evaluator`, `loss_terms`, `u_at`, `peak_position`, `peak_trajectory`, `peaks_trajectory`, `position_at`, `height_at`, `position_error_at`, `reference_trajectory`, `mean_speed`, `mean_height`, `speed_height_error`, `n_missing`, `conservation`, `drift_rate`, `error_vs_time`, `nonlocal_residual_vs_time`, `ut_reconstruction`, `training_curves` |
 | `RULES` | `bpinn/analysis/check.py` | `all_lt`, `all_gt`, `mean_ratio_ge`, `monotone`, `within_range_of`, `argmin_within`, `equal_to_decimals`, `all_of`, `any_of` |
 
 A component registers itself with a decorator:
@@ -231,7 +231,11 @@ valid for $H^1$ solutions, peakons included, and needing only first derivatives.
 
 **Other peakon data (`_field_nl`).** Copies of a `_field_nl` case with a new `id`: `peakon2sep_field_nl` (`p0: [0.5, 2.0]`, the tall peak in front, so the peaks move apart; gap $q_2-q_1\geq4$ over $[0,8]$), `peakon1p2_field_nl` (`p0: [2.0]`, $T=5$), `peakon1T8_field_nl` (`p0: [1.0]`, $T=8$).
 
-**Exact reference field.** `fields.peakon_reference_field(q0, p0, b)` is the multipeakon solution $u=\sum_ip_i(t)e^{-|x-q_i(t)|}$, with $q_i,p_i$ from the RK solver at every distinct input time and linear in $t$ around it (slope from the peakon ODEs), so the value and $u_t$ by autograd are exact at every point. `FieldNetwork` wraps a field as a network of the field PINN (it takes the case's normalised inputs), and `reference_network(case_cfg, device)` gives the exact solution of a case that way, on the case with `hard_ic` false. In a `compare` step a group `{label, reference: true}` adds one row (`run_name` `reference`) with the same columns, its loss terms on the case batch; in a `measure` step a `select` entry `{reference: true, case, [case_overrides], group, columns}` adds one row measured like a network (no `meta.json`, so `meta` columns are NaN).
+**Uniform nonlocal times and the $u_t$ representation.** Case key `nl_times` (default `random`, as above): `uniform` makes `nl_t` the `nl_nt` equally spaced times $t_k=kT/(\texttt{nl\_nt}-1)$, $0$ and $T$ included. Case key `field_rep` (default `u`: the network is $u$, batches unchanged). With `field_rep: ut` and `ut_nq` $=N$ (batch keys `field_rep`, `ut_nq`), the network output on the normalised inputs is $v\approx u_t$ and `field_u` returns
+$$u(x,t)=u_0(x)+\sum_{j<k}\tfrac{\Delta}{2}\big(v(x,s_j)+v(x,s_{j+1})\big)+\tfrac{t-s_k}{2}\big(v(x,s_k)+v(x,t)\big),\qquad s_j=j\Delta,\ \Delta=T/N,\ k=\lfloor t/\Delta\rfloor\in[0,N-1],$$
+with $u_0$ the initial peakon sum inside the graph, so $u(x,0)=u_0(x)$ for any weights (`hard_ic` must be false). Node rule: a time within $10^{-9}\Delta$ of a node $s_m$ ($m=0..N$, $T$ included) uses $k=m$; the partial step is then zero and autograd gives $u_t=v(x,s_m)$. Grouped evaluation: a call groups its points by unique $x$, evaluates $v$ once on (unique $x$) $\times$ ($s_0..s_K$, $K$ the largest node index needed), forms the cumulative sum and gathers; $v(x,t)$ itself is evaluated only at points off the nodes. A point whose $x$ is shared gets the node part as a first-order expansion around its group's first point (node values and their $x$-derivatives), so $u$, $u_x$, $u_t$, $u_{xt}$ are exact everywhere and higher $x$-derivatives at unshared $x$ (the collocation points of `ch_pde`). Under `torch.no_grad` the node grid is evaluated in chunks of `UT_CHUNK` points. With uniform times, `nl_nt - 1 == ut_nq` is required (the nonlocal times are the nodes). `field_u_grid(model, x, times, batch, with_ux)` evaluates a network on a grid in $x$-chunks covering all times; the evaluator, the trajectories and the conservation integrals use it for this representation. Measure `ut_reconstruction` (T0 of E10) applies the same rebuild to a network that predicts $u$.
+
+**Exact reference field.** `fields.peakon_reference_field(q0, p0, b)` is the multipeakon solution $u=\sum_ip_i(t)e^{-|x-q_i(t)|}$, with $q_i,p_i$ from the RK solver at every distinct input time and linear in $t$ around it (slope from the peakon ODEs), so the value and $u_t$ by autograd are exact at every point. `FieldNetwork` wraps a field as a network of the field PINN (it takes the case's normalised inputs), and `reference_network(case_cfg, device)` gives the exact solution of a case that way, on the case with `hard_ic` false and `field_rep` `u`. In a `compare` step a group `{label, reference: true}` adds one row (`run_name` `reference`) with the same columns, its loss terms on the case batch; in a `measure` step a `select` entry `{reference: true, case, [case_overrides], group, columns}` adds one row measured like a network (no `meta.json`, so `meta` columns are NaN).
 
 ---
 
@@ -298,6 +302,7 @@ The ODE right-hand side is written once, in PyTorch, and used both by the refere
 - physics: hand-computed values, energy conservation, the paper's numbers;
 - the field evaluator: the chunked network pass equals the one-batch version (`test_evaluator.py`);
 - the exact reference field and the time-resolved measures (`test_reference_and_time_measures.py`): the compare reference group on two peakons equals the exact two-peakon value, `error_vs_time` is 0 on the reference and combines to `rel_l2_u`, `nonlocal_residual_vs_time` on exact and wrong-speed peakons, `drift_rate` on a linear quantity, measure reference entries, the new peakon cases;
+- the $u_t$ representation (`test_ut_representation.py`): $u(x,0)=u_0$ exactly, second-order rebuild of an analytic field, $u_t=v$ at the nodes, grouped evaluation equals per-point evaluation (with $u_x$, $u_t$, $u_{xt}$), `ch_nonlocal` of the rebuilt field, uniform `nl_times` and unchanged default batches, `ut_reconstruction` on a smooth field, grid measures and chunked `ch_pde` equal the per-time and one-pass values;
 - the nonlocal term (`test_nonlocal.py`): exact one and two peakons, wrong speeds ($\int R^2dx\approx(s-1)^2$), sharper peaks give lower residual, $(1-\partial_x^2)R$ equals the strong residual on a Gaussian, quadrature exact for piecewise-linear $f$, default batches unchanged;
 - the full pipeline: a short run from the command line writes every file; a forced failure is recorded as failed; archive and undo work;
 - diagnostics: residual and loss of analytic fields, peak tracking (`test_trajectory.py`), conservation (`test_conservation.py`), loss comparison (`test_loss_compare.py`), field scan (`test_field_scan.py`);
@@ -384,7 +389,7 @@ and check on it with `cat experiments/<name>/results/STATUS.md` or `tail -n 30 e
 | `peak_position` {t, column, n} | argmax of $u(\cdot,t)$ |
 | `peak_trajectory` {n, long} / `peaks_trajectory` {n_peaks, n, min_height, long} | none; store $\hat q,\hat h$ for the summaries below, `long` adds them to the long table |
 | `position_at`, `height_at` {t, columns} | one column per peak |
-| `position_error_at` {t, columns} | $\lvert\hat q_i(t)-q_i(t)\rvert$ against the RK reference |
+| `position_error_at` {t, columns, signed} | $\lvert\hat q_i(t)-q_i(t)\rvert$ against the RK reference (signed: the lag $q_i(t)-\hat q_i(t)$) |
 | `mean_speed`, `mean_height` {t0, t1, column, peak} | mean speed and height over a window |
 | `speed_height_error` {dt, t0, t1, columns} | per peak, median $\lvert\hat v_i-\hat h_i\rvert/\hat h_i$ ($\hat v_i$ by central difference over $\pm$dt), times with all peaks found |
 | `reference_trajectory` {long} | none; the exact $q_i(t)$ (RK) and tip heights $u(q_i,t)$ into the long table (default `q_ref{i}`, `h_ref{i}`) |
@@ -393,6 +398,7 @@ and check on it with `cat experiments/<name>/results/STATUS.md` or `tail -n 30 e
 | `drift_rate` {windows: {column: [t0, t1]}, quantity} | $(Q(t_0)-Q(t_1))/(t_1-t_0)$ of $Q$ = `E` (default) or `M` from a `conservation` measure before it |
 | `error_vs_time` {at, column} | none, or `err_t{t}` at the times in `at`; long `err_t`: $\|\hat u(\cdot,t)-u(\cdot,t)\|_{L^2}/\|u(\cdot,t)\|_{L^2}$ on the evaluator's $x$ grid at each grid time (over the evaluator's times it combines to `rel_l2_u`) |
 | `nonlocal_residual_vs_time` {n_t, chunk} | `R2_dense` (mean $R^2$ of `ch_nonlocal` over n_t uniform times, default the grid), `R2_train` (over the batch's `nl_t`), `R2_ratio`; long `R2_t` (own long table if n_t differs from the grid) |
+| `ut_reconstruction` {nq} | for a network predicting $u$ (or a reference row): `rec_rel_l2_nq{n}`, `rec_max_nq{n}` for each n, the trapezoid rebuild of the $u_t$ representation from $v=\partial_tu$ (autograd) at $T/n$ steps against $u$ itself, on the evaluator's $(t,x)$ grid |
 | `training_curves` {columns, dropna} | rows of `metrics.csv` into the long table |
 
 **Predictions.** Each has `id`, `statement`, `data`, `rule`, and optionally `show`, `formats`, `expect_rows` and `report`. The verdict is PASS, FAIL or MISSING: MISSING when the rule has no rows to judge or the row count differs from `expect_rows`.
@@ -648,6 +654,13 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 ---
 
 ## Changelog
+
+**2026-11-03: E10: u_t representation, uniform nonlocal times, reconstruction measure, configs and tests**
+- Case key `field_rep: u | ut` of `peakon_field` (default `u`, batches unchanged) with `ut_nq`: the network predicts $v\approx u_t$ and `field_u` rebuilds $u$ by the cumulative trapezoid rule from $u_0$ (`_ut_field`, `ut_node_index`, `trapezoid_cumsum`), grouped by unique $x$. `field_u_grid` evaluates a network on an $x$ grid at many times in $x$-chunks; the evaluator, `peak_trajectory`, `peaks_trajectory` and `conserved_quantities` use it for the $u_t$ representation, so its node values are computed once per chunk.
+- Case key `nl_times: random | uniform` (default `random`, batches unchanged): `uniform` gives `nl_nt` equally spaced times with $0$ and $T$. With `field_rep: ut` and uniform times, `nl_nt - 1 == ut_nq` is required.
+- `loss_terms_of_field` evaluates `ch_pde` in chunks of `PDE_CHUNK` points for the $u_t$ representation. `reference_network` sets `field_rep: u`.
+- Measure `ut_reconstruction`; `position_error_at` gains `signed`.
+- Loss config `ch_nonlocal_ic10`. `tests/test_ut_representation.py`.
 
 **2026-11-02: E09: time-resolved measures, reference group in compare, new peakon cases, spec and plan**
 - Exact reference field (`bpinn/diagnostics/fields.py`): `peakon_reference_field` (RK solution at every input time, exact value and $u_t$), `FieldNetwork` (a field in the place of a network), `reference_network`.

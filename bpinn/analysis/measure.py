@@ -40,7 +40,8 @@ from bpinn.diagnostics.fields import reference_network
 from bpinn.diagnostics.loss_compare import case_config, repo_relative, u_at_time
 from bpinn.diagnostics.loss_eval import as_field, loss_terms_of_field, peak_position
 from bpinn.diagnostics.trajectory import peak_trajectory, peaks_trajectory
-from bpinn.losses.ch_field import ch_nonlocal_residual, model_field
+from bpinn.losses.ch_field import (ch_nonlocal_residual, model_field, trapezoid_cumsum, ut_node_index,
+                                   ut_rep)
 from bpinn.physics.norms import h1_norm_sq
 from bpinn.physics.peakons import u_from_peakons
 from bpinn.reference.rk_solver import solve_peakons
@@ -248,12 +249,13 @@ def _reference_positions(cfg, t):
 
 
 @MEASURES.register("position_error_at")
-def position_error_at(ctx, t, columns):
-    r"""$|\hat q_i(t)-q_i(t)|$ against the RK reference of the case's peakons, one column per peak."""
+def position_error_at(ctx, t, columns, signed=False):
+    r"""$|\hat q_i(t)-q_i(t)|$ against the RK reference of the case's peakons, one column per peak
+    (signed: the lag $q_i(t)-\hat q_i(t)$ instead)."""
     q, _ = _need_traj(ctx)
     ref = _reference_positions(ctx.cfg, ctx.time(t))
     k = ctx.index(t)
-    return {c: abs(q[k, i] - ref[i]) for i, c in enumerate(columns)}
+    return {c: (ref[i] - q[k, i]) if signed else abs(q[k, i] - ref[i]) for i, c in enumerate(columns)}
 
 
 @MEASURES.register("mean_speed")
@@ -381,6 +383,47 @@ def nonlocal_residual_vs_time(ctx, n_t=None, chunk=32):
         ctx.long_tables.append(pd.DataFrame({"t": times, "R2_t": r2}))
     dense = float(r2.mean())
     return {"R2_dense": dense, "R2_train": train, "R2_ratio": dense / train}
+
+
+@MEASURES.register("ut_reconstruction")
+def ut_reconstruction(ctx, nq):
+    r"""How well the trapezoid rule of the u_t representation rebuilds a network that predicts u
+    (field_rep u) or a reference row. For each n in nq: $v=\partial_t u$ by autograd at the nodes
+    $s_j=jT/n$ and at the evaluator times, $\tilde u=u(x,0)+$ the cumulative trapezoid sum of
+    the representation (bpinn/losses/ch_field.py) on the evaluator's (t, x) grid, and
+    rec_rel_l2_nq{n} $=\|\tilde u-u\|/\|u\|$ over all evaluator times, rec_max_nq{n} $=\max|\tilde u-u|$."""
+    if ut_rep(ctx.batch):
+        raise ValueError("ut_reconstruction is for a network that predicts u (field_rep u)")
+    x = eval_x_grid(ctx.cfg)
+    t_eval = np.linspace(0.0, ctx.T, int(ctx.cfg.n_eval))
+    u_fn, dtype, device = as_field(ctx.model, ctx.batch)
+    m = len(x)
+
+    def u_and_ut(times):
+        x_all = torch.as_tensor(np.tile(x, len(times)), dtype=dtype, device=device).reshape(-1, 1)
+        t_all = torch.as_tensor(np.repeat(times, m), dtype=dtype, device=device).reshape(-1, 1)
+        us, uts = [], []
+        for i in range(0, len(x_all), EVAL_CHUNK):
+            tt = t_all[i:i + EVAL_CHUNK].clone().requires_grad_(True)
+            u = u_fn(x_all[i:i + EVAL_CHUNK], tt)
+            u_t = torch.autograd.grad(u.sum(), tt)[0]
+            us.append(u.detach().double().cpu())
+            uts.append(u_t.detach().double().cpu())
+        return torch.cat(us).reshape(len(times), m), torch.cat(uts).reshape(len(times), m)
+
+    u, v_eval = u_and_ut(t_eval)
+    out = {}
+    for n in nq:
+        n = int(n)
+        delta = ctx.T / n
+        _, V = u_and_ut(np.linspace(0.0, ctx.T, n + 1))
+        C = trapezoid_cumsum(V.T, delta).T                   # (n + 1, m)
+        k, at_node = ut_node_index(torch.from_numpy(t_eval), n, ctx.T)
+        w = torch.where(at_node[:, None], V[k], v_eval)
+        rec = u[0] + C[k] + 0.5 * (torch.from_numpy(t_eval) - k * delta)[:, None] * (V[k] + w)
+        out[f"rec_rel_l2_nq{n}"] = (torch.linalg.norm(rec - u) / torch.linalg.norm(u)).item()
+        out[f"rec_max_nq{n}"] = (rec - u).abs().max().item()
+    return out
 
 
 @MEASURES.register("training_curves")

@@ -1,4 +1,4 @@
-"""Loss terms for the plain ("vanilla") field PINN baseline (Milestone 11, preliminary).
+r"""Loss terms for the plain ("vanilla") field PINN baseline (Milestone 11, preliminary).
 
 A network u(x, t) is trained directly on the Camassa-Holm PDE (Holden-Raynaud eq. 1.2, kappa = 0):
 
@@ -23,6 +23,13 @@ The nonlocal (first-order) form of the same equation, valid for H^1 solutions, p
 and (1 - d_x^2) R is the expanded residual above. ch_nonlocal is the mean of R^2 on the nl_x grid
 at the nl_t times, with u, u_t, u_x by autograd (no second derivatives) and P_x by product
 integration (nonlocal_weights).
+
+Representation of u (case key field_rep, batch keys field_rep and ut_nq; default "u"): with "ut"
+the network gives $v\approx u_t$ and
+$u(x,t)=u_0(x)+\sum_{j<k}\tfrac{\Delta}{2}(v(x,s_j)+v(x,s_{j+1}))+\tfrac{t-s_k}{2}(v(x,s_k)+v(x,t))$
+on the nodes $s_j=j\Delta$, $\Delta=T/$ut_nq, $k=\lfloor t/\Delta\rfloor$ in [0, ut_nq - 1]
+(field_u, _ut_field). A time on a node $s_m$ (m = 0..ut_nq, T included) uses $k=m$, so $u_t=v(x,s_m)$
+there.
 """
 
 import math
@@ -43,12 +50,130 @@ def field_u(model, x, t, batch):
     exactly for any weights, the same treatment the ODE-PINN gets. u0 is the initial
     peakon sum, evaluated inside the graph so the PDE residual differentiates it too.
     """
+    if batch.get("field_rep", "u") == "ut":
+        return _ut_field(model, x, t, batch)
     inputs = torch.cat([(x - batch["x_shift"]) / batch["x_scale"], t / batch["t_max"]], dim=1)
     raw = model(inputs)
     if not batch.get("hard_ic", False):
         return raw
     u0 = u_from_peakons(x[:, 0], batch["q0"], batch["p0"]).unsqueeze(1)
     return u0 + (t / batch["t_max"]) * raw
+
+
+UT_CHUNK = 200_000  # most network points per pass of the u_t representation when no graph is kept
+
+
+def ut_rep(batch):
+    """True if the batch's network predicts u_t (case field_rep: ut)."""
+    return batch is not None and batch.get("field_rep", "u") == "ut"
+
+
+def ut_node_index(t, nq, t_max):
+    r"""Node index k of each time (tensor) and whether the time is a node: $k=\lfloor t/\Delta\rfloor$
+    clamped to [0, nq - 1], except that a time within $10^{-9}\Delta$ of a node $s_m$ (m = 0..nq)
+    gets k = m."""
+    r = t.detach().reshape(-1) / (t_max / nq)
+    m = torch.round(r)
+    at_node = (r - m).abs() <= 1e-9
+    k = torch.where(at_node, m.clamp(0, nq), torch.floor(r).clamp(0, nq - 1))
+    return k.long(), at_node
+
+
+def trapezoid_cumsum(v, delta):
+    r"""$C_m=\sum_{j<m}\tfrac{\Delta}{2}(v_j+v_{j+1})$ along the last axis ($C_0=0$)."""
+    inc = 0.5 * delta * (v[..., :-1] + v[..., 1:])
+    return torch.cat([torch.zeros_like(v[..., :1]), torch.cumsum(inc, dim=-1)], dim=-1)
+
+
+def _ut_field(model, x, t, batch):
+    r"""u of the u_t representation (module docstring) at the points (x, t).
+
+    Points are grouped by unique x: v is evaluated once on (unique x) x (nodes $s_0..s_K$, K the
+    largest node index needed) and its cumulative trapezoid sum is gathered per point. The step
+    from $s_k$ to t needs v(x, t) at each point off the nodes; on a node, the node value is used
+    ($u_t=v(x,s_k)$ there). $u_0$ is the initial peakon sum, inside the graph.
+
+    Derivatives in x: a point whose x is shared with others gets the node part as a first-order
+    expansion around the group's first point (node values and their x-derivatives), so u, $u_x$,
+    $u_t$ and $u_{xt}$ are exact there; higher x-derivatives are exact only at unshared x (e.g. the
+    collocation points). Without autograd (torch.no_grad) the node grid is evaluated in chunks.
+    """
+    nq, t_max = int(batch["ut_nq"]), batch["t_max"]
+    delta = t_max / nq
+    k, at_node = ut_node_index(t, nq, t_max)
+    xu, inv = torch.unique(x.detach()[:, 0], return_inverse=True)
+    n_u = len(xu)
+    first = torch.full((n_u,), len(x), dtype=torch.long, device=x.device)
+    first = first.scatter_reduce(0, inv, torch.arange(len(x), device=x.device), reduce="amin")
+    xr = x[first]                                            # (n_u, 1), in the graph
+    n_nodes = int(k.max()) + 1
+    s = torch.arange(n_nodes, dtype=x.dtype, device=x.device) * delta
+    grad = torch.is_grad_enabled()
+    jet = grad and x.requires_grad and n_u < len(x)
+
+    def v_net(xx, tt):
+        return model(torch.cat([(xx - batch["x_shift"]) / batch["x_scale"], tt / t_max], dim=1))
+
+    def nodes(rows):
+        X = xr[rows].expand(-1, n_nodes).reshape(-1, 1)
+        S = s.repeat(len(X) // n_nodes).reshape(-1, 1)
+        V = v_net(X, S).reshape(-1, n_nodes)
+        if not jet:
+            return V, None
+        V_x = torch.autograd.grad(V.sum(), X, create_graph=True)[0].reshape(-1, n_nodes)
+        return V, V_x
+
+    if grad:
+        V, V_x = nodes(slice(None))
+    else:
+        step = max(1, UT_CHUNK // n_nodes)
+        V = torch.cat([nodes(slice(i, i + step))[0] for i in range(0, n_u, step)])
+        V_x = None
+    C = trapezoid_cumsum(V, delta)
+    c, v = C[inv, k].unsqueeze(1), V[inv, k].unsqueeze(1)
+    if jet:
+        d = x - xr[inv]                                      # zero, carries the derivative in x
+        C_x = trapezoid_cumsum(V_x, delta)
+        c = c + d * C_x[inv, k].unsqueeze(1)
+        v = v + d * V_x[inv, k].unsqueeze(1)
+    w = v
+    off = torch.nonzero(~at_node)[:, 0]
+    if len(off) > 0:
+        if grad:
+            w_off = v_net(x[off], t[off])
+        else:
+            w_off = torch.cat([v_net(x[off[i:i + UT_CHUNK]], t[off[i:i + UT_CHUNK]])
+                               for i in range(0, len(off), UT_CHUNK)])
+        w = v.index_put((off,), w_off)
+    u0 = u_from_peakons(x[:, 0], batch["q0"], batch["p0"]).unsqueeze(1)
+    return u0 + c + 0.5 * (t - s[k].unsqueeze(1)) * (v + w)
+
+
+def field_u_grid(model, x, times, batch, with_ux=False, chunk=UT_CHUNK):
+    """u (and u_x by autograd if with_ux) of the network on the grid x (m,) at each time of
+    times: detached (len(times), m) tensors (u_x None without with_ux). The points go to field_u
+    in x-chunks covering all times, so the u_t representation evaluates its node grid once per
+    chunk instead of once per time."""
+    x = x.reshape(-1)
+    times = torch.as_tensor(times, dtype=x.dtype, device=x.device).reshape(-1)
+    n_t, m = len(times), len(x)
+    per_x = n_t + (int(batch["ut_nq"]) + 1 if ut_rep(batch) else 0)
+    step = max(1, chunk // per_x)
+    us, uxs = [], []
+    for i in range(0, m, step):
+        xc = x[i:i + step]
+        xx = xc.repeat(n_t).reshape(-1, 1)
+        tt = times.repeat_interleave(len(xc)).reshape(-1, 1)
+        if with_ux:
+            xx.requires_grad_(True)
+            u = field_u(model, xx, tt, batch)
+            ux = torch.autograd.grad(u.sum(), xx)[0]
+            uxs.append(ux.detach().reshape(n_t, -1))
+        else:
+            with torch.no_grad():
+                u = field_u(model, xx, tt, batch)
+        us.append(u.detach().reshape(n_t, -1))
+    return torch.cat(us, dim=1), (torch.cat(uxs, dim=1) if with_ux else None)
 
 
 def ch_residual(u, u_t, u_x, u_xx, u_xxx, u_xxt):

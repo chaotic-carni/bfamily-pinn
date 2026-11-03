@@ -7,7 +7,9 @@ field-level functions, so the formulas exist once.
 import numpy as np
 import torch
 
-from bpinn.losses.ch_field import FIELD_TERMS, ch_residual_of_field, field_u
+from bpinn.losses.ch_field import FIELD_TERMS, ch_residual_of_field, field_u, ut_rep
+
+PDE_CHUNK = 64  # collocation points per pass of ch_pde for the u_t representation
 
 
 def _grad_col(a, like):
@@ -16,15 +18,31 @@ def _grad_col(a, like):
 
 def loss_terms_of_field(u_fn, batch, terms):
     """Loss terms of a field on a case batch. terms: list of {name, weight} as in a loss config.
-    Returns {name: unweighted value, ..., "total": weighted sum} as floats."""
+    Returns {name: unweighted value, ..., "total": weighted sum} as floats. With the u_t
+    representation, ch_pde is evaluated PDE_CHUNK points at a time (each point needs its own node
+    values, with third derivatives)."""
     out = {}
     total = 0.0
     for term in terms:
-        value = FIELD_TERMS[term["name"]](u_fn, batch)
+        if term["name"] == "ch_pde" and ut_rep(batch):
+            value = _ch_pde_chunked(u_fn, batch)
+        else:
+            value = FIELD_TERMS[term["name"]](u_fn, batch)
         out[term["name"]] = value.item()
         total += term["weight"] * value
     out["total"] = total.item()
     return out
+
+
+def _ch_pde_chunked(u_fn, batch, n=PDE_CHUNK):
+    """ch_pde (mean squared strong residual at x_f, t_f) by chunks of n points, detached."""
+    x_f, t_f = batch["x_f"].detach(), batch["t_f"].detach()
+    total = 0.0
+    for i in range(0, len(x_f), n):
+        x = x_f[i:i + n].clone().requires_grad_(True)
+        t = t_f[i:i + n].clone().requires_grad_(True)
+        total += (ch_residual_of_field(u_fn, x, t) ** 2).sum().detach()
+    return total / len(x_f)
 
 
 def dense_grid_pde_loss(u_fn, x_min, x_max, t_max, n_x=400, n_t=400):

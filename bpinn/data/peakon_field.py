@@ -10,13 +10,15 @@ methods land in the same family and can be compared case by case. Extra keys:
     n_h1: 4000      # x-points for the H^1 quadrature in the evaluator
     hard_ic: false  # true: u = u0(x) + (t/T) N(x, t), initial condition built in (same as ODE-PINN)
     n_data: 0       # > 0: add x_d, t_d, u_d, supervised points from the exact reference (term field_data)
+    nl_times: random  # times of the nonlocal term: random (seed col_seed + 1) or uniform (0 and T included)
+    field_rep: u    # ut: the network predicts u_t, u rebuilt by the trapezoid rule on ut_nq steps
 """
 
 import numpy as np
 import torch
 
 from bpinn.data.registry import CASES, EVALUATORS, TRACKERS
-from bpinn.losses.ch_field import field_u, nonlocal_weights
+from bpinn.losses.ch_field import field_u, field_u_grid, nonlocal_weights, ut_rep
 from bpinn.physics.peakons import u_from_peakons
 from bpinn.reference.rk_solver import solve_peakons
 
@@ -74,14 +76,33 @@ def peakon_field_case(case_cfg, device):
         batch.update(_data_points(case_cfg, x_min, x_max, q0, p0, dtype, device))
     if case_cfg.get("nl_nt", 0) > 0:
         batch.update(_nonlocal_points(case_cfg, x_min, x_max, dtype, device))
+    rep = case_cfg.get("field_rep", "u")
+    if rep not in ("u", "ut"):
+        raise ValueError(f"field_rep must be u or ut, not {rep}")
+    if rep == "ut":
+        if batch["hard_ic"]:
+            raise ValueError("field_rep ut has the initial condition built in; hard_ic must be false")
+        nq = int(case_cfg.ut_nq)
+        if case_cfg.get("nl_times", "random") == "uniform" and case_cfg.get("nl_nt", 0) > 0 \
+                and int(case_cfg.nl_nt) - 1 != nq:
+            raise ValueError(f"field_rep ut with uniform nl_times needs nl_nt - 1 == ut_nq "
+                             f"(nl_nt {case_cfg.nl_nt}, ut_nq {nq}), so the nonlocal times are the nodes")
+        batch.update({"field_rep": "ut", "ut_nq": nq})
     return batch
 
 
 def _nonlocal_points(case_cfg, x_min, x_max, dtype, device):
-    """nl_nt times uniform in [0, T] (own generator, seed col_seed + 1), the uniform x grid of nl_nx
-    points over the training domain and its quadrature weights (term ch_nonlocal)."""
-    gen = torch.Generator().manual_seed(int(case_cfg.get("col_seed", 12345)) + 1)
-    nl_t = case_cfg.t_max * torch.rand(case_cfg.nl_nt, 1, generator=gen, dtype=torch.float64)
+    """nl_nt times (nl_times random: uniformly distributed in [0, T], own generator, seed
+    col_seed + 1; uniform: equally spaced, 0 and T included), the uniform x grid of nl_nx points over
+    the training domain and its quadrature weights (term ch_nonlocal)."""
+    kind = case_cfg.get("nl_times", "random")
+    if kind == "random":
+        gen = torch.Generator().manual_seed(int(case_cfg.get("col_seed", 12345)) + 1)
+        nl_t = case_cfg.t_max * torch.rand(case_cfg.nl_nt, 1, generator=gen, dtype=torch.float64)
+    elif kind == "uniform":
+        nl_t = torch.linspace(0.0, float(case_cfg.t_max), case_cfg.nl_nt, dtype=torch.float64).reshape(-1, 1)
+    else:
+        raise ValueError(f"nl_times must be random or uniform, not {kind}")
     nl_x = torch.linspace(x_min, x_max, case_cfg.nl_nx, dtype=torch.float64).reshape(-1, 1)
     nl_w = torch.from_numpy(nonlocal_weights(x_min, x_max, case_cfg.nl_nx))
     return {k: v.to(dtype=dtype, device=device) for k, v in
@@ -146,7 +167,12 @@ def peakon_field_eval(model, case_cfg, device):
 
     def net(x_grid):
         """u and u_x of the network on x_grid for every evaluation time: (T, m) each, in chunks
-        of at most EVAL_CHUNK points (autograd per chunk) to bound memory."""
+        of at most EVAL_CHUNK points (autograd per chunk) to bound memory. The u_t representation
+        evaluates the grid with field_u_grid (node values once per x-chunk)."""
+        if ut_rep(batch):
+            u, u_x = field_u_grid(model, torch.as_tensor(x_grid, dtype=dtype, device=device), t_eval,
+                                  batch, with_ux=True)
+            return u.double().cpu(), u_x.double().cpu()
         T, m = len(t_eval), len(x_grid)
         x_all = torch.as_tensor(np.tile(x_grid, T), dtype=dtype, device=device).reshape(-1, 1)
         t_all = torch.as_tensor(np.repeat(t_eval, m), dtype=dtype, device=device).reshape(-1, 1)
