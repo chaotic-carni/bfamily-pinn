@@ -49,7 +49,7 @@ bfamily-pinn/
 ├── configs/
 │   ├── config.yaml               defaults and top-level settings (seed, dtype, init_from, eval_every, ...)
 │   ├── family/                   holden_raynaud, sandbox, failure_study
-│   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (fit by data), *_field_nl[_hard] (nonlocal grid), peakon2sep / peakon1p2 / peakon1T8 _field_nl (other peakon data), toy_sin
+│   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (fit by data), *_field_nl[_hard] (nonlocal grid), peakon2sep / peakon1p2 / peakon1T8 _field_nl (other peakon data), peakon2 / peakon1p2 _field_nl_dense (uniform nonlocal times) and _field_nl_ut (u_t representation), toy_sin
 │   ├── model/                    mlp, field_mlp, ode_pinn
 │   ├── loss/                     toy, peakon_ode, peakon_ode_H, ch_field, ch_field_hard, ch_nonlocal, ch_nonlocal_hard, ch_nonlocal_ic10 (IC weight 10), field_data
 │   └── optim/                    adam, lbfgs, adam_lbfgs, peakon, peakon_long (3x the peakon iterations)
@@ -66,7 +66,8 @@ bfamily-pinn/
 │   ├── E06_points/               key conditions of E01–E05 retrained on three new collocation point sets (same layout as E01)
 │   ├── E07_nonlocal/             the first-order (nonlocal) CH loss ch_nonlocal on one and two peaks (same layout as E01)
 │   ├── E08_nonlocal_points/      the soft-IC ch_nonlocal runs retrained on the three E06 point sets (same layout as E01)
-│   └── E09_nonlocal_two_peaks/   why ch_nonlocal misses on two peaks: loss ranking, time-resolved measures, warm start, separated / taller / longer peaks (same layout as E01)
+│   ├── E09_nonlocal_two_peaks/   why ch_nonlocal misses on two peaks: loss ranking, time-resolved measures, warm start, separated / taller / longer peaks (same layout as E01)
+│   └── E10_ut_representation/    predicting u_t (exact IC) vs u on the same uniform nonlocal times, and IC weight 10; T0 time-step check (same layout as E01)
 ├── reports/holden_raynaud/       summary tables and figures of the holden_raynaud family
 ├── tests/                        pytest suite (section 10)
 └── docs/STRUCTURE.md             this document
@@ -661,6 +662,10 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 - `loss_terms_of_field` evaluates `ch_pde` in chunks of `PDE_CHUNK` points for the $u_t$ representation. `reference_network` sets `field_rep: u`.
 - Measure `ut_reconstruction`; `position_error_at` gains `signed`.
 - Loss config `ch_nonlocal_ic10`. `tests/test_ut_representation.py`.
+
+**2026-11-03: E10: spec and plan**
+- Cases `peakon2_field_nl_dense`, `peakon1p2_field_nl_dense` (`nl_times: uniform`, `nl_nt: 401`) and `peakon2_field_nl_ut`, `peakon1p2_field_nl_ut` (the same plus `field_rep: ut`, `ut_nq: 400`), same `id` as the parent ($N=400$ from rule D1 of E10).
+- `experiments/E10_ut_representation/`: `PLAN.md` (with the T0 table, the D1 choice and the smoke test) and `spec.yaml`.
 
 **2026-11-02: E09: time-resolved measures, reference group in compare, new peakon cases, spec and plan**
 - Exact reference field (`bpinn/diagnostics/fields.py`): `peakon_reference_field` (RK solution at every input time, exact value and $u_t$), `FieldNetwork` (a field in the place of a network), `reference_network`.

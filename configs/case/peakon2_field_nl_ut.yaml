@@ -1,0 +1,23 @@
+# peakon2_field_nl_dense.yaml with the u_t representation (field_rep ut, ut_nq 400 steps). Same id.
+name: peakon_field
+id: peakon2
+n_peakons: 2
+q0: [0.0, 4.0]
+p0: [2.0, 0.5]
+b: 2.0
+period: null
+t_max: 8.0
+n_col: 256
+n_eval: 201
+n_x: 400
+x_pad: 8.0
+n_f: 3000
+col_seed: 12345    # seed of the collocation-point generator
+n_ic: 400
+n_bc: 100
+n_h1: 4000
+nl_nt: 401         # uniform times, 0 and T included
+nl_nx: 1201        # uniform x grid of the nonlocal term over the training domain
+nl_times: uniform  # equally spaced nonlocal times
+field_rep: ut      # the network predicts u_t; u = u0 + trapezoid sum of v over ut_nq steps
+ut_nq: 400
