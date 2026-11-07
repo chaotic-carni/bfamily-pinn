@@ -123,3 +123,52 @@ T0 output: `ut_reconstruction` with `nq: [100, 200, 400, 800]`, at code commit 5
 | (64 random times) | base | `peakon2_field_nl`, `ch_nonlocal` | 1191 | 12.7 |
 
 Peak memory is above 5.2 GB in every arm at $N=400$, so the rule switched to $N=200$; at $N=200$ the `ut` arm is still above 5.2 GB. Per the brief, the experiment stopped here and was not launched. The configs and the spec keep the D1 choice $N=400$.
+
+## Local-run settings (R03)
+
+Brief R03, run unattended by `../R03_chain.sh` (log `../R03_chain.log`). GPU: RTX 3060 Laptop, 6144 MiB; memory cap `device_mem_fraction=0.85` ($0.85\times6144=5222.4$ MiB).
+
+### V1: mixed precision on the E07 soft runs (`experiments/R03_local_runs/`)
+
+| run | arm | rel $L^2$ | `ch_nonlocal` | wall_s |
+|---|---|---|---|---|
+| E07-p1-soft s0 | float64 | 0.0095 | 2.126e-07 | 2214 |
+| R03-V1-mixed-p1 s0 | mixed | 0.0105 | 2.081e-07 | 1229 |
+| E07-p2-soft s0 | float64 | 0.2123 | 3.344e-06 | 2114 |
+| R03-V1-mixed-p2 s0 | mixed | 0.2065 | 3.120e-06 | 1204 |
+| E07-p2-soft s1 | float64 | 0.1803 | 3.159e-06 | 2128 |
+| R03-V1-mixed-p2 s1 | mixed | 0.1729 | 3.101e-06 | 1196 |
+| E07-p2-soft s2 | float64 | 0.1878 | 3.153e-06 | 2627 |
+| R03-V1-mixed-p2 s2 | mixed | 0.1841 | 2.985e-06 | 1179 |
+
+Verdicts: V1a PASS, V1b PASS, V1c PASS (`experiments/R03_local_runs/results/RESULTS.md`). V1 passes.
+
+### B1: benchmark on `peakon2`, $N=400$ (`family=sandbox`, `ckpt_every=0`)
+
+Adam: 61 steps, s/step $=(t_{60}-t_{10})/50$ from `metrics.csv`. L-BFGS: 11 Adam steps, then 5 L-BFGS outer iterations (`optimizer.step`, up to 20 inner iterations each), s/step $=(t_{15}-t_{10})/5$, float64. Peak memory: `max_memory_allocated` / `max_memory_reserved` over the whole run, final evaluation (float64) included. OOM: CUDA out-of-memory under the cap.
+
+| label | status | OOM | s/step | alloc peak (MiB) | reserved peak (MiB) | run folder |
+|---|---|---|---|---|---|---|
+| ut-float64-adam | failed | yes | n/a | 5076 | 5102 | `runs/sandbox/2026-11-07_20-34-33_mlp_peakon2_s0` |
+| ut-mixed-adam | failed | yes | 0.2706 | 5076 | 5124 | `runs/sandbox/2026-11-07_20-34-45_mlp_peakon2_s0` |
+| ut-float64-lbfgs | failed | yes | n/a | 5076 | 5102 | `runs/sandbox/2026-11-07_20-35-13_mlp_peakon2_s0` |
+| u-float64-adam | failed | yes | n/a | 5010 | 5042 | `runs/sandbox/2026-11-07_20-35-24_mlp_peakon2_s0` |
+| u-mixed-adam | finished | no | 0.1395 | 4937 | 4966 | `runs/sandbox/2026-11-07_20-35-35_mlp_peakon2_s0` |
+| u-float64-lbfgs | failed | yes | n/a | 5010 | 5042 | `runs/sandbox/2026-11-07_20-35-56_mlp_peakon2_s0` |
+| ic10-float64-adam | failed | yes | n/a | 5010 | 5042 | `runs/sandbox/2026-11-07_20-36-06_mlp_peakon2_s0` |
+| ic10-mixed-adam | finished | no | 0.1390 | 4937 | 4966 | `runs/sandbox/2026-11-07_20-36-17_mlp_peakon2_s0` |
+| ic10-float64-lbfgs | failed | yes | n/a | 5010 | 5042 | `runs/sandbox/2026-11-07_20-36-38_mlp_peakon2_s0` |
+| ut-float64-adam-seg2 | failed | yes | n/a | 5076 | 5102 | `runs/sandbox/2026-11-07_20-36-49_mlp_peakon2_s0` |
+| ut-float64-lbfgs-seg2 | failed | yes | n/a | 5076 | 5102 | `runs/sandbox/2026-11-07_20-37-01_mlp_peakon2_s0` |
+| u-float64-adam-seg2 | failed | yes | n/a | 4995 | 5002 | `runs/sandbox/2026-11-07_20-37-12_mlp_peakon2_s0` |
+| u-float64-lbfgs-seg2 | failed | yes | n/a | 4995 | 5002 | `runs/sandbox/2026-11-07_20-37-22_mlp_peakon2_s0` |
+| ic10-float64-adam-seg2 | failed | yes | n/a | 4995 | 5002 | `runs/sandbox/2026-11-07_20-37-33_mlp_peakon2_s0` |
+| ic10-float64-lbfgs-seg2 | failed | yes | n/a | 4995 | 5002 | `runs/sandbox/2026-11-07_20-37-43_mlp_peakon2_s0` |
+
+Projected E10 training time (6 runs per arm, 5000 Adam + 200 L-BFGS steps each, the `peakon1p2` runs timed as `peakon2`, evaluations excluded): float64 n/a h, mixed n/a h; with the chosen settings n/a h (n/a: a run did not give the time).
+
+### Decisions
+
+- Rule P: V1 passes; $u_t$ arm Adam speed-up float64 / mixed = n/a (n/a: not measured). Precision: `float64`.
+- Rule M: arms above the cap in B1 with checkpointing off: `ut`, `u`, `ic10`.
+  B1 repeated with `model.checkpoint_segments=2` does not fit: `ut-float64-adam-seg2`, `ut-float64-lbfgs-seg2`, `u-float64-adam-seg2`, `u-float64-lbfgs-seg2`, `ic10-float64-adam-seg2`, `ic10-float64-lbfgs-seg2`. E10 not launched (stop and report).
