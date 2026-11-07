@@ -1,0 +1,78 @@
+# R03 V1: the E07 soft ch_nonlocal runs again with precision=mixed. Plan and thresholds: PLAN.md.
+# Run: python -m bpinn.sweep experiments/R03_local_runs/spec.yaml --jobs 1
+name: R03_local_runs
+title: R03 V1 results (mixed precision)
+common: [family=failure_study, model=field_mlp, optim=peakon, dtype=float64, device=cuda, eval_every=100,
+         precision=mixed, device_mem_fraction=0.85, ckpt_every=250]
+
+steps:
+  - {type: run, matrix: {k: [0, 1, 2]}, run_name: "R03-V1-mixed-p2 s{k}",
+     overrides: ["seed={k}", case=peakon2_field_nl, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [0]}, run_name: "R03-V1-mixed-p1 s{k}",
+     overrides: ["seed={k}", case=peakon1_field_nl, loss=ch_nonlocal]}
+
+  # final values from meta.json of the mixed runs and of their float64 twins from E07
+  - type: measure
+    name: v1
+    out: v1.csv
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: R03-V1-mixed-p2, family: failure_study,
+         run_names: ["R03-V1-mixed-p2 s{k}"], columns: {arm: mixed, seed: "{k}", case_id: peakon2}}
+      - {matrix: {k: [0, 1, 2]}, group: E07-p2-soft, family: failure_study,
+         run_names: ["E07-p2-soft s{k}"], columns: {arm: float64, seed: "{k}", case_id: peakon2}}
+      - {matrix: {k: [0]}, group: R03-V1-mixed-p1, family: failure_study,
+         run_names: ["R03-V1-mixed-p1 s{k}"], columns: {arm: mixed, seed: "{k}", case_id: peakon1}}
+      - {matrix: {k: [0]}, group: E07-p1-soft, family: failure_study,
+         run_names: ["E07-p1-soft s{k}"], columns: {arm: float64, seed: "{k}", case_id: peakon1}}
+    measures:
+      - {name: meta, keys: {rel_l2_u: final.rel_l2_u, ch_nonlocal: final.loss_ch_nonlocal, wall_s: wall_s,
+                            gpu_mem_alloc_peak: gpu_mem_alloc_peak}}
+
+  - type: check
+    name: summary
+
+predictions:
+  - id: V1a
+    statement: "Mixed precision keeps the two-peak accuracy. `rel_l2_u` of `R03-V1-mixed-p2`, threshold: all 3 in $[0.16, 0.23]$"
+    data: {csv: v1.csv, query: 'group == "R03-V1-mixed-p2"'}
+    expect_rows: 3
+    show: [run_name, rel_l2_u, ch_nonlocal, wall_s]
+    formats: {rel_l2_u: .4f, ch_nonlocal: .3e, wall_s: .0f}
+    rule:
+      name: all_of
+      rules:
+        - {name: all_gt, column: rel_l2_u, threshold: 0.16}
+        - {name: all_lt, column: rel_l2_u, threshold: 0.23}
+
+  - id: V1b
+    statement: "Mixed precision keeps the final loss. `ch_nonlocal` ratio `R03-V1-mixed-p2` / `E07-p2-soft`, paired by seed, threshold: all 3 in $(1/3, 3)$"
+    data:
+      csv: v1.csv
+      query: 'case_id == "peakon2"'
+      groupby: seed
+      agg:
+        mixed: [first, ch_nonlocal, 'arm == "mixed"']
+        float64: [first, ch_nonlocal, 'arm == "float64"']
+      post: {ratio: "mixed / float64"}
+    expect_rows: 3
+    show: [seed, mixed, float64, ratio]
+    formats: {mixed: .3e, float64: .3e, ratio: .4f}
+    rule:
+      name: all_of
+      rules:
+        - {name: all_gt, column: ratio, threshold: 0.3333333333333333}
+        - {name: all_lt, column: ratio, threshold: 3}
+
+  - id: V1c
+    statement: "Mixed precision keeps the one-peak accuracy. `rel_l2_u` of `R03-V1-mixed-p1 s0`, threshold: $<0.02$"
+    data: {csv: v1.csv, query: 'group == "R03-V1-mixed-p1"'}
+    expect_rows: 1
+    show: [run_name, rel_l2_u, ch_nonlocal, wall_s]
+    formats: {rel_l2_u: .4f, ch_nonlocal: .3e, wall_s: .0f}
+    rule: {name: all_lt, column: rel_l2_u, threshold: 0.02}
+
+tables:
+  - title: "V1: mixed-precision runs next to their float64 twins from E07 (final values from meta.json; wall_s in s; GPU peak in MiB, not recorded for E07)"
+    data: {csv: v1.csv, sort: [case_id, seed, arm]}
+    columns: [case_id, seed, arm, run_name, rel_l2_u, ch_nonlocal, wall_s, gpu_mem_alloc_peak]
+    formats: {rel_l2_u: .4f, ch_nonlocal: .3e, wall_s: .0f, gpu_mem_alloc_peak: .0f}

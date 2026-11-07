@@ -67,7 +67,8 @@ bfamily-pinn/
 │   ├── E07_nonlocal/             the first-order (nonlocal) CH loss ch_nonlocal on one and two peaks (same layout as E01)
 │   ├── E08_nonlocal_points/      the soft-IC ch_nonlocal runs retrained on the three E06 point sets (same layout as E01)
 │   ├── E09_nonlocal_two_peaks/   why ch_nonlocal misses on two peaks: loss ranking, time-resolved measures, warm start, separated / taller / longer peaks (same layout as E01)
-│   └── E10_ut_representation/    predicting u_t (exact IC) vs u on the same uniform nonlocal times, and IC weight 10; T0 time-step check (same layout as E01)
+│   ├── E10_ut_representation/    predicting u_t (exact IC) vs u on the same uniform nonlocal times, and IC weight 10; T0 time-step check (same layout as E01)
+│   └── R03_local_runs/           validation V1 of mixed precision: the E07 soft runs with precision=mixed (same layout as E01)
 ├── reports/holden_raynaud/       summary tables and figures of the holden_raynaud family
 ├── tests/                        pytest suite (section 10)
 └── docs/STRUCTURE.md             this document
@@ -665,6 +666,9 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 ---
 
 ## Changelog
+
+**2026-11-07: R03: V1 spec and plan**
+- `experiments/R03_local_runs/`: `PLAN.md` and `spec.yaml` of validation V1 (`E07-p2-soft s0..2` and `E07-p1-soft s0` again with `precision=mixed`, thresholds V1a–V1c from brief R03).
 
 **2026-11-07: R03: memory cap, activation checkpointing, mid-run resume, mixed precision**
 - Config keys `device_mem_fraction`, `ckpt_every`, `precision` (`configs/config.yaml`) and the MLP key `checkpoint_segments`; defaults keep the previous behaviour (section 6, "Long local runs").
