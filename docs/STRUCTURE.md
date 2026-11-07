@@ -12,8 +12,8 @@ bfamily-pinn/
 ├── requirements-lock-linux-cuda.txt  exact versions of the Linux / CUDA environment
 ├── .gitignore                    what git does not track (runs, MLflow, weights, experiment logs)
 ├── bpinn/                        the package
-│   ├── run.py                    entry point of one training run: config -> run folder (section 3)
-│   ├── sweep.py                  experiment runner: spec.yaml -> runs, scans, comparisons, measurements, check (section 13)
+│   ├── run.py                    entry point of one training run: config -> run folder; memory cap, GPU peaks, resume (sections 3, 6)
+│   ├── sweep.py                  experiment runner: spec.yaml -> runs, scans, comparisons, measurements, check; run resume, OOM retry (section 13)
 │   ├── registry.py               the Registry class used by every registry
 │   ├── autodiff.py               derivative(y, x) by autograd
 │   ├── archive.py                move a bad run to _archive/ with a reason (and undo)
@@ -40,14 +40,14 @@ bfamily-pinn/
 │   │   ├── toy.py                toy ODE terms
 │   │   ├── peakon.py             ODE-PINN terms
 │   │   └── ch_field.py           field-PINN terms (ch_pde, ch_nonlocal, ch_ic, ch_bc, field_data), the CH residuals, the u and u_t representations (field_u, field_u_grid)
-│   ├── models/                   registry, build_model, MLP, ODE-PINN
+│   ├── models/                   registry, build_model, MLP (optional activation checkpointing), ODE-PINN
 │   ├── optim/                    OPTIMIZERS registry and builders (adam, lbfgs)
 │   ├── physics/                  peakon ODEs, periodic version, projection, exact solutions, H^1 norms
 │   ├── reference/                RK reference solver, Holden-Raynaud tables
-│   ├── tracking/                 meta.json (git, environment), run-folder writers and checkpoint loading, MLflow
-│   └── training/trainer.py       compute_loss and the staged training loop
+│   ├── tracking/                 meta.json (git, environment), run-folder writers, config hash and checkpoint loading, MLflow
+│   └── training/trainer.py       compute_loss and the staged training loop (precision per stage, resume.pt)
 ├── configs/
-│   ├── config.yaml               defaults and top-level settings (seed, dtype, init_from, eval_every, ...)
+│   ├── config.yaml               defaults and top-level settings (seed, dtype, init_from, eval_every, precision, ckpt_every, device_mem_fraction, ...)
 │   ├── family/                   holden_raynaud, sandbox, failure_study
 │   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (fit by data), *_field_nl[_hard] (nonlocal grid), peakon2sep / peakon1p2 / peakon1T8 _field_nl (other peakon data), peakon2 / peakon1p2 _field_nl_dense (uniform nonlocal times) and _field_nl_ut (u_t representation), toy_sin
 │   ├── model/                    mlp, field_mlp, ode_pinn
@@ -110,7 +110,7 @@ A run is defined by five choices plus a few settings:
 | `loss` | Which loss terms, with which weights? | `peakon_ode`, `ch_field` | `configs/loss/` |
 | `optim` | Which optimizers, in which order, for how long? | `peakon` (Adam then L-BFGS) | `configs/optim/` |
 
-Settings in `configs/config.yaml`: `seed`, `note`, `run_name`, `device`, `dtype`, `log_every`, `init_from`, `eval_every`, `tracking`.
+Settings in `configs/config.yaml`: `seed`, `note`, `run_name`, `device`, `dtype`, `log_every`, `init_from`, `eval_every`, `precision`, `ckpt_every`, `device_mem_fraction`, `tracking`.
 
 Each choice is a small YAML file. A run picks one file from each folder:
 
@@ -220,6 +220,12 @@ Training never needs to know which model, case or loss it is running.
 
 **Tracking during training (`eval_every`).** Default `0` (off, training exactly as before). If $> 0$, `run.py` builds a callback from the `TRACKERS` registry (by `case.name`) and passes it to `train()`; every `eval_every` steps its values are added as extra columns of that step's row in `metrics.csv`. The trainer only calls the callback and knows nothing about peakons. For `peakon_field` the columns are `rel_l2_u` (the evaluator's definition), `peak_pos_T` (the $x$ of $\max_x u(x,T)$), and `peak_height_0`, `peak_height_T` ($\max_x u(x,0)$ and $\max_x u(x,T)$ on the same grid). The callback is also evaluated before the first step and after the last, stored in `meta.json` as `init_eval` and `end_eval`.
 
+**Long local runs (memory, resume, precision).** Four keys, all off by default (training exactly as before):
+- `device_mem_fraction` (top level, default `null`): `run.py` calls `torch.cuda.set_per_process_memory_fraction(value)` at start-up, so going over the cap raises CUDA out-of-memory instead of spilling into system memory (under WSL a full GPU otherwise slows to a crawl). `run.py` also sets `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` unless it is set, turns TF32 matmuls off, and records `gpu_name`, `gpu_mem_alloc_peak` and `gpu_mem_reserved_peak` (`torch.cuda.max_memory_allocated` / `max_memory_reserved`, MiB, over the whole run) in `meta.json`.
+- `model.checkpoint_segments` (MLP, default 0; not in the model configs, so set it with `++model.checkpoint_segments=2`): with autograd on, the forward pass runs as that many checkpointed segments (`checkpoint_sequential`, non-reentrant). Same outputs and gradients; activations inside a segment are recomputed in the backward pass. With `create_graph` derivatives (every field loss) the recomputed activations are kept for the second backward pass, so the saving can be small.
+- `ckpt_every` (top level, default 0): every `ckpt_every` optimiser steps the trainer writes `resume.pt` in the run folder atomically (temp file, then rename): weights, optimiser state, stage index and step within the stage, global step, history, RNG states (torch CPU and CUDA, numpy, python), elapsed training time and the run's config hash (`run_dir.config_hash`: sha256 of the resolved config). A run launched in a folder holding a `resume.pt` (`hydra.run.dir=<folder>`) continues from it if the hash matches (it refuses otherwise): same folder, its `meta.json` kept with the step appended to `resumed_at_steps`, `init_eval` not recomputed, `wall_s` = training time up to the checkpoint plus the resumed process's time, GPU peaks the larger of the two processes. Weights and history equal those of an uninterrupted run. The sweep runner resumes automatically (section 13). `resume.pt` stays after the run.
+- `precision` (top level, `float64` | `mixed`, default `float64`: every stage in the run's `dtype`). `mixed` needs `dtype=float64`: Adam stages run with the model, the batch (a cast copy) and the default dtype in float32, every other stage (L-BFGS) in float64, and the model is float64 again when training ends. Accumulations stay float64 in both: the cumulative time sum of the $u_t$ representation (`trapezoid_cumsum`) and the $P_x$ product of `ch_nonlocal` cast their inputs up and the result back down, and `nl_w` stays float64 in the float32 batch (`trainer.FLOAT64_KEYS`). The tracker callback, the final evaluation and all measures run in float64. `meta.json` records `precision` when it is not `float64`.
+
 **Changing one loss weight per run.** Weights are overridden on the command line by list index, e.g. `loss=ch_field loss.terms.1.weight=10` sets the `ch_ic` weight to 10 (in `ch_field.yaml` the terms are `ch_pde`, `ch_ic`, `ch_bc`). The saved `config.yaml` records the value used.
 
 **Supervised data points (`n_data`).** Case key of `peakon_field`, default `0` (batch unchanged). If $> 0$, the batch gets `x_d`, `t_d`, `u_d`: `n_data` points uniform in the space-time box (own generator, seed 54321) with $u$ from the RK reference wave. The loss term `field_data` is the mean squared error against them.
@@ -252,6 +258,7 @@ runs/<family>/<date>_<time>_<model>_<case>_s<seed>/
 ├── metrics.csv     loss terms over training
 ├── arrays.npz      prediction, reference and errors on the evaluation grid
 ├── checkpoint.pt   model weights (the model can be rebuilt from config.yaml)
+├── resume.pt       mid-run state, only with ckpt_every > 0 (section 6)
 └── .hydra/         Hydra's own record of the launch
 ```
 
@@ -307,6 +314,7 @@ The ODE right-hand side is written once, in PyTorch, and used both by the refere
 - the nonlocal term (`test_nonlocal.py`): exact one and two peakons, wrong speeds ($\int R^2dx\approx(s-1)^2$), sharper peaks give lower residual, $(1-\partial_x^2)R$ equals the strong residual on a Gaussian, quadrature exact for piecewise-linear $f$, default batches unchanged;
 - the full pipeline: a short run from the command line writes every file; a forced failure is recorded as failed; archive and undo work;
 - diagnostics: residual and loss of analytic fields, peak tracking (`test_trajectory.py`), conservation (`test_conservation.py`), loss comparison (`test_loss_compare.py`), field scan (`test_field_scan.py`);
+- long local runs (`test_local_runs.py`): activation checkpointing gives the same outputs and gradients ($10^{-12}$); a run interrupted inside the Adam or the L-BFGS stage and resumed from `resume.pt` gives bitwise the same weights and history as an uninterrupted one (float64 and mixed); writing checkpoints changes nothing; default precision is bitwise the old training loop; under `mixed` the Adam stage is float32 and L-BFGS float64, and the cumulative sum and the $P_x$ product run in float64; the sweep resumes an interrupted run in the same folder, ignores a `resume.pt` of another config, and retries an out-of-memory run once with checkpointing;
 - the experiment engine: sweep runner on tiny CPU runs (parallel equals sequential, `init_from` waits, resume, failure handling: `test_sweep.py`), measurements on exact peakon fields (`test_measure.py`), every check rule with a PASS and a FAIL case (`test_check.py`).
 
 Run the tests after any change, before committing.
@@ -361,6 +369,8 @@ and check on it with `cat experiments/<name>/results/STATUS.md` or `tail -n 30 e
 **The runner (`bpinn/sweep.py`).** It goes through `steps` in order.
 - `--jobs N` (default 1) runs up to N `run` steps at once, each its own `python -m bpinn.run` process. A run with `init_from` waits for its source step. Every other step waits until all steps listed before it have ended, and these steps run one at a time.
 - **Resuming.** A second launch skips a `run` step whose `run_name` already has a finished run in its family. `scan`, `compare` and `measure` steps are skipped if their output file exists; `check` always runs. To redo a measurement, move its CSV away first.
+- **Resuming an interrupted run.** If the newest folder of a `run` step's `run_name` is not finished (`meta.json` status `running`, `failed` or `interrupted`) and holds a `resume.pt` (config `ckpt_every > 0`) whose config hash equals that of the step's config (composed with Hydra from the same overrides), the runner launches the run in that folder and it continues from the checkpoint (`RESUME` in `runner.log`, note `resumed` in `STATUS.md`). A `resume.pt` of another config is not used (`NO RESUME`); the run starts in a new folder.
+- **Out-of-memory retry.** A `run` step that fails with CUDA out-of-memory (its `meta.json` error) is retried once from the start in a new folder with `++model.checkpoint_segments=2` and nothing else changed (environment `BPINN_OOM_RETRY=1`, so `meta.json` has `oom_retry: true`; note `oom_retry` in `STATUS.md`). A second failure is FAILED and the runner goes on.
 - **Failures.** A step that fails is logged as FAILED and the runner goes on. Runs whose `init_from` source failed, or has no finished checkpoint, are SKIPPED.
 - **Records.** `results/STATUS.md` has one row per step (status, run folder or output, note) and is rewritten on every change. `logs/runner.log` and one log per step live in `logs/` (not tracked).
 - **Commit.** At the end the runner commits `results/` with the message `<name>: results`, by explicit path and only if something changed. It never pushes. `commit: false` in the spec turns this off.
@@ -655,6 +665,14 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 ---
 
 ## Changelog
+
+**2026-11-07: R03: memory cap, activation checkpointing, mid-run resume, mixed precision**
+- Config keys `device_mem_fraction`, `ckpt_every`, `precision` (`configs/config.yaml`) and the MLP key `checkpoint_segments`; defaults keep the previous behaviour (section 6, "Long local runs").
+- `run.py`: `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` unless set, TF32 off, memory cap, `gpu_name` and the GPU memory peaks in `meta.json`, resume from `resume.pt` (config hash check, `resumed_at_steps`), `oom_retry` from `BPINN_OOM_RETRY`.
+- `trainer.py`: precision per stage (`stage_dtype`, `cast_batch`), `resume.pt` every `ckpt_every` steps (`save_resume`, `load_resume`), `train(..., resume=)`. `run_dir.config_hash`.
+- `ch_field.py`: `trapezoid_cumsum` and the $P_x$ product of `ch_nonlocal_residual` accumulate in float64 (no change for float64 inputs).
+- `sweep.py`: resume of an unfinished run with a matching `resume.pt`; one out-of-memory retry with `++model.checkpoint_segments=2`.
+- `tests/test_local_runs.py`.
 
 **2026-11-03: E10: u_t representation, uniform nonlocal times, reconstruction measure, configs and tests**
 - Case key `field_rep: u | ut` of `peakon_field` (default `u`, batches unchanged) with `ut_nq`: the network predicts $v\approx u_t$ and `field_u` rebuilds $u$ by the cumulative trapezoid rule from $u_0$ (`_ut_field`, `ut_node_index`, `trapezoid_cumsum`), grouped by unique $x$. `field_u_grid` evaluates a network on an $x$ grid at many times in $x$-chunks; the evaluator, `peak_trajectory`, `peaks_trajectory` and `conserved_quantities` use it for the $u_t$ representation, so its node values are computed once per chunk.

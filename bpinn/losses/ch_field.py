@@ -80,9 +80,11 @@ def ut_node_index(t, nq, t_max):
 
 
 def trapezoid_cumsum(v, delta):
-    r"""$C_m=\sum_{j<m}\tfrac{\Delta}{2}(v_j+v_{j+1})$ along the last axis ($C_0=0$)."""
-    inc = 0.5 * delta * (v[..., :-1] + v[..., 1:])
-    return torch.cat([torch.zeros_like(v[..., :1]), torch.cumsum(inc, dim=-1)], dim=-1)
+    r"""$C_m=\sum_{j<m}\tfrac{\Delta}{2}(v_j+v_{j+1})$ along the last axis ($C_0=0$). Accumulated in
+    float64 (a float32 v is cast up and the sums back down)."""
+    w = v.to(torch.float64)
+    inc = 0.5 * delta * (w[..., :-1] + w[..., 1:])
+    return torch.cat([torch.zeros_like(w[..., :1]), torch.cumsum(inc, dim=-1)], dim=-1).to(v.dtype)
 
 
 def _ut_field(model, x, t, batch):
@@ -238,7 +240,8 @@ def nonlocal_weights(x_min, x_max, n):
 
 def ch_nonlocal_residual(u_fn, batch):
     """R = u_t + u u_x + P_x of any field on the nonlocal grid: shape (len(nl_t), len(nl_x)).
-    u, u_t, u_x by autograd; P_x = (u^2 + u_x^2 / 2) @ nl_w^T at each time."""
+    u, u_t, u_x by autograd; P_x = (u^2 + u_x^2 / 2) @ nl_w^T at each time, in float64 (a float32
+    f is cast up and P_x back down)."""
     nt, nx = batch["nl_t"].shape[0], batch["nl_x"].shape[0]
     x = batch["nl_x"].reshape(1, nx).expand(nt, nx).reshape(-1, 1).clone().requires_grad_(True)
     t = batch["nl_t"].reshape(nt, 1).expand(nt, nx).reshape(-1, 1).clone().requires_grad_(True)
@@ -246,7 +249,7 @@ def ch_nonlocal_residual(u_fn, batch):
     u_t = derivative(u, t)
     u_x = derivative(u, x)
     f = (u ** 2 + 0.5 * u_x ** 2).reshape(nt, nx)
-    p_x = f @ batch["nl_w"].T
+    p_x = torch.matmul(f.to(torch.float64), batch["nl_w"].to(torch.float64).T).to(f.dtype)
     return (u_t + u * u_x).reshape(nt, nx) + p_x
 
 

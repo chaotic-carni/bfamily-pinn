@@ -6,8 +6,11 @@ PASS/FAIL check, in the order of the spec's `steps`.
 Detached:  tmux new-session -d -s <session> \
     'source ~/venvs/bpinn/bin/activate && python -m bpinn.sweep experiments/<name>/spec.yaml --jobs 3'
 
-Resumable: a `run` step is skipped if a finished run with its run_name exists in its family;
-`scan`, `compare` and `measure` steps are skipped if their output file exists. `--jobs N` runs up
+Resumable: a `run` step is skipped if a finished run with its run_name exists in its family. If
+its newest folder is not finished but holds a resume.pt (config ckpt_every > 0) whose config hash
+matches the step's config, the run continues from it in that folder. A run that fails with CUDA
+out-of-memory is retried once from the start with ++model.checkpoint_segments=2 and nothing else
+changed (meta.json oom_retry: true, STATUS.md note oom_retry); a second failure is FAILED. `scan`, `compare` and `measure` steps are skipped if their output file exists. `--jobs N` runs up
 to N `run` steps at once; a run with `init_from` waits for its source run, and every other step
 waits until all steps listed before it have ended. A failed step is logged and the next ones run;
 runs that depend on it are SKIPPED. Logs go to <experiment>/logs/ (git-ignored),
@@ -24,6 +27,8 @@ docs/STRUCTURE.md ("How to run an experiment").
 import argparse
 import datetime
 import itertools
+import json
+import os
 import re
 import subprocess
 import sys
@@ -35,6 +40,7 @@ import yaml
 
 REPO = Path(__file__).resolve().parent.parent
 RUN_DIR = "{root}/${{family.name}}/{stamp}_${{model.name}}_${{case.id}}_s${{seed}}"
+OOM_RETRY = "++model.checkpoint_segments=2"
 TERMINAL = ("DONE", "FAILED", "SKIPPED")
 
 
@@ -149,6 +155,31 @@ def execute(spec, step, results, runs_root):
         raise ValueError(f"unknown step type {kind}")
 
 
+# ---------------------------------------------------------------- resume
+
+def config_hash_of(overrides):
+    """Config hash (bpinn.tracking.run_dir.config_hash) of the run that bpinn.run would build from
+    these command-line overrides (hydra.* overrides ignored)."""
+    from hydra import compose, initialize_config_dir
+    from bpinn.tracking.run_dir import config_hash
+    with initialize_config_dir(config_dir=str(REPO / "configs"), version_base=None):
+        cfg = compose("config", [o for o in overrides if not o.startswith("hydra.")])
+    return config_hash(cfg)
+
+
+def resume_hash(folder):
+    """The config hash stored in folder/resume.pt, or None if the folder cannot be resumed (no
+    resume.pt, or meta.json status finished)."""
+    folder = Path(folder)
+    meta = folder / "meta.json"
+    if not (folder / "resume.pt").exists() or not meta.exists():
+        return None
+    if json.loads(meta.read_text()).get("status") == "finished":
+        return None
+    state = torch.load(folder / "resume.pt", map_location="cpu", weights_only=False)
+    return state.get("config_hash")
+
+
 # ---------------------------------------------------------------- runner
 
 class Sweep:
@@ -167,6 +198,7 @@ class Sweep:
         self.note = {step_name(s): "" for s in self.steps}
         self.procs = {}
         self.last_stamp = None
+        self.oom_retried = set()
 
     # records
     def log(self, text):
@@ -214,13 +246,28 @@ class Sweep:
                 return s
             time.sleep(0.05)
 
-    def popen(self, name, cmd):
-        logfile = open(self.logs / f"{re.sub(r'[^A-Za-z0-9_.-]', '_', name)}.log", "w")
-        proc = subprocess.Popen(cmd, cwd=REPO, stdout=logfile, stderr=subprocess.STDOUT)
+    def popen(self, name, cmd, env=None, mode="w"):
+        logfile = open(self.logs / f"{re.sub(r'[^A-Za-z0-9_.-]', '_', name)}.log", mode)
+        proc = subprocess.Popen(cmd, cwd=REPO, stdout=logfile, stderr=subprocess.STDOUT,
+                                env={**os.environ, **env} if env else None)
         self.procs[name] = (proc, logfile)
         self.log(f"START {name}: {' '.join(cmd[2:])}")
 
-    def try_run(self, step):
+    def resumable(self, family, name, overrides, retry):
+        """(folder, retried) of the newest unfinished folder of run_name whose resume.pt matches
+        the step's config (with the OOM-retry override if retried), else (None, False). With retry
+        only the OOM-retry config is looked for."""
+        folder = self.newest_any(family, name)
+        stored = resume_hash(folder) if folder is not None else None
+        if stored is None:
+            return None, False
+        for retried in ([True] if retry else [False, True]):
+            if config_hash_of(overrides + ([OOM_RETRY] if retried else [])) == stored:
+                return folder, retried
+        self.log(f"NO RESUME {name}: {self.rel(folder)} has a resume.pt of another config")
+        return None, False
+
+    def try_run(self, step, retry=False):
         """Launch a run step if it can start; returns True if it left PENDING."""
         name, family = step["run_name"], family_of(self.spec, step)
         extra = []
@@ -248,12 +295,30 @@ class Sweep:
                 return True
             extra.append(f"init_from={folder}")
         note = step.get("note", self.spec["note"]).format(experiment=self.spec["name"], run_name=name)
-        cmd = [sys.executable, "-m", "bpinn.run", *self.spec["common"], f"run_name={name}",
-               f"note={note}", *step.get("overrides", []), *extra,
-               "hydra.run.dir=" + RUN_DIR.format(root=self.runs_root, stamp=self.stamp())]
-        self.popen(name, cmd)
-        self.set(name, "RUNNING")
+        overrides = [*self.spec["common"], f"run_name={name}", f"note={note}", *step.get("overrides", []),
+                     *extra]
+        folder, retried = self.resumable(family, name, overrides, retry)
+        retry = retry or retried
+        if retry:
+            self.oom_retried.add(name)
+            overrides.append(OOM_RETRY)
+        run_dir = folder if folder is not None else RUN_DIR.format(root=self.runs_root, stamp=self.stamp())
+        cmd = [sys.executable, "-m", "bpinn.run", *overrides, f"hydra.run.dir={run_dir}"]
+        self.popen(name, cmd, env={"BPINN_OOM_RETRY": "1"} if retry else None,
+                   mode="a" if (folder is not None or retry) else "w")
+        notes = (["resumed"] if folder is not None else []) + (["oom_retry"] if retry else [])
+        if folder is not None:
+            self.log(f"RESUME {name} in {self.rel(folder)}")
+        self.set(name, "RUNNING", note=", ".join(notes) if notes else None,
+                 where=self.rel(folder) if folder is not None else None)
         return True
+
+    def out_of_memory(self, folder):
+        meta = Path(folder) / "meta.json" if folder else None
+        if meta is None or not meta.exists():
+            return False
+        error = json.loads(meta.read_text()).get("error", "")
+        return "OutOfMemoryError" in error or "out of memory" in error
 
     def try_other(self, step, index):
         name = step["name"]
@@ -285,6 +350,11 @@ class Sweep:
                 folder = self.newest_any(family_of(self.spec, step), name)
                 where = self.rel(folder) if folder else ""
             self.log(f"END {name} exit={rc}" + (f" folder={where}" if where else ""))
+            if (rc != 0 and step["type"] == "run" and name not in self.oom_retried
+                    and self.out_of_memory(folder)):
+                self.log(f"OOM {name}: retry once with {OOM_RETRY}")
+                self.try_run(step, retry=True)
+                continue
             self.set(name, "DONE" if rc == 0 else "FAILED", where=where)
 
     def run(self):

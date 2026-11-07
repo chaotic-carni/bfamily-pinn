@@ -1,5 +1,7 @@
 """Writers for the files inside a run folder."""
 
+import hashlib
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -12,6 +14,12 @@ def save_config(cfg, run_dir):
     """Saves the configuration to run_dir"""
     path = Path(run_dir) / "config.yaml"
     OmegaConf.save(cfg, path)
+
+
+def config_hash(cfg):
+    """sha256 of the resolved config (the run's identity for resuming)."""
+    container = OmegaConf.to_container(cfg, resolve=True)
+    return hashlib.sha256(json.dumps(container, sort_keys=True, default=str).encode()).hexdigest()
 
 
 def save_metrics(history, run_dir):

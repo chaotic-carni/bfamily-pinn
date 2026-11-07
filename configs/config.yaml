@@ -23,4 +23,7 @@ dtype: float32
 log_every: 500
 init_from: null   # run folder whose checkpoint.pt is loaded before training (model config must match)
 eval_every: 0     # > 0: every eval_every steps add the case tracker's metrics to the history rows
+precision: float64          # float64: every stage in dtype; mixed: Adam in float32, L-BFGS in float64 (needs dtype=float64)
+ckpt_every: 0               # > 0: write resume.pt every ckpt_every optimiser steps (mid-run resume)
+device_mem_fraction: null   # e.g. 0.85: cap this process's share of GPU memory (OOM error instead of spilling)
 
