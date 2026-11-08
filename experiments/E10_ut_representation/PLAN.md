@@ -172,3 +172,27 @@ Projected E10 training time (6 runs per arm, 5000 Adam + 200 L-BFGS steps each, 
 - Rule P: V1 passes; $u_t$ arm Adam speed-up float64 / mixed = n/a (n/a: not measured). Precision: `float64`.
 - Rule M: arms above the cap in B1 with checkpointing off: `ut`, `u`, `ic10`.
   B1 repeated with `model.checkpoint_segments=2` does not fit: `ut-float64-adam-seg2`, `ut-float64-lbfgs-seg2`, `u-float64-adam-seg2`, `u-float64-lbfgs-seg2`, `ic10-float64-adam-seg2`, `ic10-float64-lbfgs-seg2`. E10 not launched (stop and report).
+
+## Local-run settings (R04)
+
+Brief R04, run unattended by `../R04_chain.sh` (log `../R04_chain.log`). The term `ch_nonlocal` is trained with the exact two-pass chunked gradient (case key `nl_chunk`, `docs/STRUCTURE.md` section 6) and evaluated in chunks.
+
+### Memory check (brief R04 1.4)
+
+Each E10 arm on `peakon2`, $N=400$, `precision=mixed`, `device_mem_fraction=0.85`, `eval_every=100` (as E10), `family=sandbox`: 61 Adam steps (float32), the switch to float64, 5 L-BFGS outer iterations, the end-of-run evaluation. s/Adam step $=(t_{60}-t_{10})/50$; s per L-BFGS function evaluation $=$ $(t_{65}-t_{60})$ / closure calls of the 5 L-BFGS steps (`func_evals` of the L-BFGS state in `resume.pt`, written at step 66); tracker call $=(t_{10}-t_0)-10\times$ s/Adam step; rest $=$ `wall_s` $-\,t_{65}$ (start-up, `init_eval`, `end_eval`, final evaluation). Peak: `max_memory_allocated` over the whole run; limit 4500 MiB.
+
+| nl_chunk | arm | status | alloc peak (MiB) | reserved peak (MiB) | s/Adam step | L-BFGS evals (5 steps) | s/L-BFGS eval | tracker call (s) | rest (s) | run folder |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 120000 | ut | finished | 1174 | 1268 | 0.1354 | 123 | 0.840 | 3.27 | 15 | `runs/sandbox/2026-11-08_03-59-29_mlp_peakon2_s0` |
+| 120000 | u | finished | 1074 | 1112 | 0.1228 | 110 | 0.839 | 0.05 | 6 | `runs/sandbox/2026-11-08_04-01-50_mlp_peakon2_s0` |
+| 120000 | ic10 | finished | 1074 | 1112 | 0.1233 | 113 | 0.849 | 0.02 | 6 | `runs/sandbox/2026-11-08_04-03-47_mlp_peakon2_s0` |
+
+**Choice:** `nl_chunk` = 120000, the largest of 120000, 60000, 30000 points for which all three arms finished with `max_memory_allocated` $<4500$ MiB.
+
+**L-BFGS function evaluations of an E07 run:** counted by closure calls in a rerun of the L-BFGS stage of `R03-V1-mixed-p2 s0` (the `E07-p2-soft s0` configuration with `precision=mixed`; E07's own `metrics.csv` does not record function evaluations) from its `resume.pt` at step 5000 (end of Adam): 4608 evaluations in 200 L-BFGS steps (rerun 1047 s; largest weight difference from the run's `checkpoint.pt` 0.000e+00).
+
+**Projected E10 total:** per run 5000 $\times$ s/Adam step $+$ 52 tracker calls $+$ 4608 $\times$ s/L-BFGS eval $+$ rest, 6 runs per arm, the `peakon1p2` runs timed as `peakon2`, the post-hoc measurements excluded: `ut` 1.32 h per run, `u` 1.25 h per run, `ic10` 1.26 h per run; total 22.9 h.
+
+**Precision:** `precision=mixed` for every E10 run. V1 passed (R03); B1's speed-up rule (rule P) could not be evaluated because the float64 runs ran out of memory, and mixed precision was the only setting in which the controls fitted at all (R03 B1). Brief R04 sets it.
+
+**Other settings (brief R04):** `++case.nl_chunk` (the case key `nl_chunk`, set in `common`), `device_mem_fraction=0.85`, `ckpt_every=250`, no `checkpoint_segments`. P16f compares `E10-u-p2` with `R03-V1-mixed-p2` (same precision, 64 random times), which joins the two-peak measurement `p2` as group `R03-V1-mixed-p2` (arm `rand64_mixed`).

@@ -676,6 +676,9 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 
 ## Changelog
 
+**2026-11-08: E10: local-run settings (R04)**
+- `experiments/E10_ut_representation/spec.yaml`: `common` gains `precision=mixed`, `++case.nl_chunk=120000`, `device_mem_fraction=0.85`, `ckpt_every=250`; P16f compares `E10-u-p2` with `R03-V1-mixed-p2`, which joins the two-peak measurement `p2`. `PLAN.md`: section "Local-run settings (R04)" (memory check, `nl_chunk` choice, projected time).
+
 **2026-11-08: R04: exact two-pass chunked gradient for ch_nonlocal, chunked evaluation**
 - Case key `nl_chunk` of `peakon_field` (default 0, batches and training unchanged): chunked evaluation of the nonlocal residual (`nonlocal_fields`, `nonlocal_residual_of`) and the exact two-pass gradient `ch_nonlocal_two_pass` for both representations (section 6, "Chunked nonlocal term").
 - Registry `TWO_PASS` (`bpinn/losses/registry.py`); `trainer.loss_and_backward` used by the training closure.

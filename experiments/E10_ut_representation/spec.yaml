@@ -2,7 +2,8 @@
 # Run: python -m bpinn.sweep experiments/E10_ut_representation/spec.yaml --jobs 1
 name: E10
 title: E10 results
-common: [family=failure_study, model=field_mlp, optim=peakon, dtype=float64, device=cuda, eval_every=100]
+common: [family=failure_study, model=field_mlp, optim=peakon, dtype=float64, device=cuda, eval_every=100, precision=mixed,
+         ++case.nl_chunk=120000, device_mem_fraction=0.85, ckpt_every=250]
 
 steps:
   # T0: time-step check of the trapezoid rebuild, no training (rule D1 in PLAN.md)
@@ -53,6 +54,8 @@ steps:
          run_names: ["E10-ic10-p2 s{k}"], columns: {arm: ic10, seed: "{k}", case_id: peakon2}}
       - {matrix: {k: [0, 1, 2]}, group: E07-p2-soft, family: failure_study,
          run_names: ["E07-p2-soft s{k}"], columns: {arm: rand64, seed: "{k}", case_id: peakon2}}
+      - {matrix: {k: [0, 1, 2]}, group: R03-V1-mixed-p2, family: failure_study,
+         run_names: ["R03-V1-mixed-p2 s{k}"], columns: {arm: rand64_mixed, seed: "{k}", case_id: peakon2}}
     measures:
       - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
       - {name: loss_terms, loss: ch_field, total: true}
@@ -211,17 +214,17 @@ predictions:
     rule: {name: all_lt, column: d, threshold: 0}
 
   - id: P16f
-    statement: "Dense uniform times alone help two peaks a little (time gaps, E09 C3). Mean `rel_l2_u` of `E10-u-p2` vs `E07-p2-soft`, threshold: ratio $<0.9$"
+    statement: "Dense uniform times alone help two peaks a little (time gaps, E09 C3). Mean `rel_l2_u` of `E10-u-p2` vs `R03-V1-mixed-p2` (the E07 setup with `precision=mixed`, as E10), threshold: ratio $<0.9$"
     data:
       csv: p2.csv
-      query: 'group in ["E10-u-p2", "E07-p2-soft"]'
+      query: 'group in ["E10-u-p2", "R03-V1-mixed-p2"]'
       assign: {all: 1}
       groupby: all
       agg:
         dense: [mean, rel_l2_u, 'group == "E10-u-p2"']
-        rand64: [mean, rel_l2_u, 'group == "E07-p2-soft"']
+        rand64: [mean, rel_l2_u, 'group == "R03-V1-mixed-p2"']
         n_dense: [count, rel_l2_u, 'group == "E10-u-p2"']
-        n_rand64: [count, rel_l2_u, 'group == "E07-p2-soft"']
+        n_rand64: [count, rel_l2_u, 'group == "R03-V1-mixed-p2"']
       post: {ratio: "dense / rand64"}
     expect_rows: 1
     show: [dense, n_dense, rand64, n_rand64, ratio]
