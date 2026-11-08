@@ -36,16 +36,16 @@ bfamily-pinn/
 │   │   ├── loss_eval.py          loss terms of a field (ch_pde chunked for the u_t representation), dense-grid residual, travelling-wave integral, peak position
 │   │   └── trajectory.py         peak position and height over time (highest peak, or the n highest local maxima)
 │   ├── losses/
-│   │   ├── registry.py           LOSSES
+│   │   ├── registry.py           LOSSES, TWO_PASS (terms that compute their own gradient)
 │   │   ├── toy.py                toy ODE terms
 │   │   ├── peakon.py             ODE-PINN terms
-│   │   └── ch_field.py           field-PINN terms (ch_pde, ch_nonlocal, ch_ic, ch_bc, field_data), the CH residuals, the u and u_t representations (field_u, field_u_grid)
+│   │   └── ch_field.py           field-PINN terms (ch_pde, ch_nonlocal, ch_ic, ch_bc, field_data), the CH residuals, the u and u_t representations (field_u, field_u_grid), chunked nonlocal evaluation and the two-pass gradient of ch_nonlocal
 │   ├── models/                   registry, build_model, MLP (optional activation checkpointing), ODE-PINN
 │   ├── optim/                    OPTIMIZERS registry and builders (adam, lbfgs)
 │   ├── physics/                  peakon ODEs, periodic version, projection, exact solutions, H^1 norms
 │   ├── reference/                RK reference solver, Holden-Raynaud tables
 │   ├── tracking/                 meta.json (git, environment), run-folder writers, config hash and checkpoint loading, MLflow
-│   └── training/trainer.py       compute_loss and the staged training loop (precision per stage, resume.pt)
+│   └── training/trainer.py       compute_loss, loss_and_backward (two-pass terms) and the staged training loop (precision per stage, resume.pt)
 ├── configs/
 │   ├── config.yaml               defaults and top-level settings (seed, dtype, init_from, eval_every, precision, ckpt_every, device_mem_fraction, ...)
 │   ├── family/                   holden_raynaud, sandbox, failure_study
@@ -243,6 +243,14 @@ valid for $H^1$ solutions, peakons included, and needing only first derivatives.
 $$u(x,t)=u_0(x)+\sum_{j<k}\tfrac{\Delta}{2}\big(v(x,s_j)+v(x,s_{j+1})\big)+\tfrac{t-s_k}{2}\big(v(x,s_k)+v(x,t)\big),\qquad s_j=j\Delta,\ \Delta=T/N,\ k=\lfloor t/\Delta\rfloor\in[0,N-1],$$
 with $u_0$ the initial peakon sum inside the graph, so $u(x,0)=u_0(x)$ for any weights (`hard_ic` must be false). Node rule: a time within $10^{-9}\Delta$ of a node $s_m$ ($m=0..N$, $T$ included) uses $k=m$; the partial step is then zero and autograd gives $u_t=v(x,s_m)$. Grouped evaluation: a call groups its points by unique $x$, evaluates $v$ once on (unique $x$) $\times$ ($s_0..s_K$, $K$ the largest node index needed), forms the cumulative sum and gathers; $v(x,t)$ itself is evaluated only at points off the nodes. A point whose $x$ is shared gets the node part as a first-order expansion around its group's first point (node values and their $x$-derivatives), so $u$, $u_x$, $u_t$, $u_{xt}$ are exact everywhere and higher $x$-derivatives at unshared $x$ (the collocation points of `ch_pde`). Under `torch.no_grad` the node grid is evaluated in chunks of `UT_CHUNK` points. With uniform times, `nl_nt - 1 == ut_nq` is required (the nonlocal times are the nodes). `field_u_grid(model, x, times, batch, with_ux)` evaluates a network on a grid in $x$-chunks covering all times; the evaluator, the trajectories and the conservation integrals use it for this representation. Measure `ut_reconstruction` (T0 of E10) applies the same rebuild to a network that predicts $u$.
 
+**Chunked nonlocal term (`nl_chunk`).** Case key of `peakon_field`, default `0` (one graph over the whole nonlocal grid, batches unchanged; the batch key `nl_chunk` exists only when $>0$). The term depends on the network only through three grid arrays $U=u$, $U_x=u_x$, $U_t=u_t$ at the points $(x_i,t_k)$:
+$$L_{nl}=\operatorname{mean}_{k,i}R_{ki}^2,\qquad R=U_t+U\,U_x+\big(U^2+\tfrac12U_x^2\big)W^\top,$$
+so $\nabla_\theta L_{nl}=\sum_{\text{points}}\big(g_U\,\partial_\theta u+g_{U_x}\,\partial_\theta u_x+g_{U_t}\,\partial_\theta u_t\big)$ with $g=\partial L_{nl}/\partial(U,U_x,U_t)$. With `nl_chunk` $>0$:
+- Evaluation: `ch_nonlocal_residual` (so `ch_nonlocal_of_field`, the registered `ch_nonlocal` value, the final evaluation of a run, and the measures `loss_terms` and `nonlocal_residual_vs_time`) computes $U,U_x,U_t$ in $x$-chunks covering all times with at most about `nl_chunk` network points each (node values of the $u_t$ representation included), with autograd per chunk, detached (`nonlocal_fields`, `nonlocal_residual_of`).
+- Training (`ch_nonlocal_two_pass`, registry `TWO_PASS`): pass 1 computes the arrays, makes them leaves and gets $g$ for $w\,L_{nl}$ ($w$ the term's weight) by autograd on these grid arrays; $P_x$ and the mean in float64. Pass 2 recomputes each chunk with the graph and calls `torch.autograd.backward` on $\sum(g_Uu+g_{U_x}u_x+g_{U_t}u_t)$, accumulating into `.grad`. For `field_rep: ut` (every `nl_t` must be a node: uniform times, `nl_nt` = `ut_nq` + 1) the leaves are $V=v$, $V_x=v_x$ at the node grid (`nl_x` $\times$ $s_0..s_N$); $U=u_0+AV+\tfrac{t-s_k}{2}(V_k+V_k)$, $U_x=u_0'+AV_x+\tfrac{t-s_k}{2}(V^x_k+V^x_k)$, $U_t=V_k$ with $A$ the cumulative trapezoid sum (the formula of `_ut_field`), so autograd gives $g_V=A^\top g_U+g_{U_t}$ and $g_{V_x}=A^\top g_{U_x}$ (plus the vanishing $t-s_k$ terms); pass 2 runs over chunks of node points with $\sum(g_Vv+g_{V_x}v_x)$.
+- The trainer's closure (`loss_and_backward`) zeroes the gradients, lets each active two-pass term accumulate its gradient, adds the other terms and runs one `backward()` for them; the total is the same weighted sum. Works for Adam and L-BFGS; under `precision: mixed` both passes run in the stage's dtype. Gradient and loss equal the single-graph ones to rounding (`tests/test_nl_chunk.py`).
+- Node rule in lower precision: `ut_node_index` uses the tolerance $10^{-9}\Delta$ for float64 times (unchanged) and $10^{-3}\Delta$ for float32 times, computed in float64, so float32 copies of the nodes are still nodes.
+
 **Exact reference field.** `fields.peakon_reference_field(q0, p0, b)` is the multipeakon solution $u=\sum_ip_i(t)e^{-|x-q_i(t)|}$, with $q_i,p_i$ from the RK solver at every distinct input time and linear in $t$ around it (slope from the peakon ODEs), so the value and $u_t$ by autograd are exact at every point. `FieldNetwork` wraps a field as a network of the field PINN (it takes the case's normalised inputs), and `reference_network(case_cfg, device)` gives the exact solution of a case that way, on the case with `hard_ic` false and `field_rep` `u`. In a `compare` step a group `{label, reference: true}` adds one row (`run_name` `reference`) with the same columns, its loss terms on the case batch; in a `measure` step a `select` entry `{reference: true, case, [case_overrides], group, columns}` adds one row measured like a network (no `meta.json`, so `meta` columns are NaN).
 
 ---
@@ -315,6 +323,7 @@ The ODE right-hand side is written once, in PyTorch, and used both by the refere
 - the nonlocal term (`test_nonlocal.py`): exact one and two peakons, wrong speeds ($\int R^2dx\approx(s-1)^2$), sharper peaks give lower residual, $(1-\partial_x^2)R$ equals the strong residual on a Gaussian, quadrature exact for piecewise-linear $f$, default batches unchanged;
 - the full pipeline: a short run from the command line writes every file; a forced failure is recorded as failed; archive and undo work;
 - diagnostics: residual and loss of analytic fields, peak tracking (`test_trajectory.py`), conservation (`test_conservation.py`), loss comparison (`test_loss_compare.py`), field scan (`test_field_scan.py`);
+- the chunked nonlocal term (`test_nl_chunk.py`): two-pass gradient equals the single-graph gradient ($10^{-12}$ relative) for `field_rep` `u` and `ut` and several `nl_chunk` values (some not dividing the point count), same loss value; 20 Adam + 3 L-BFGS steps give the same weights ($10^{-10}$); chunked evaluation equals the single graph; defaults unchanged; float32 times are nodes; mixed precision with chunks;
 - long local runs (`test_local_runs.py`): activation checkpointing gives the same outputs and gradients ($10^{-12}$); a run interrupted inside the Adam or the L-BFGS stage and resumed from `resume.pt` gives bitwise the same weights and history as an uninterrupted one (float64 and mixed); writing checkpoints changes nothing; default precision is bitwise the old training loop; under `mixed` the Adam stage is float32 and L-BFGS float64, and the cumulative sum and the $P_x$ product run in float64; the sweep resumes an interrupted run in the same folder, ignores a `resume.pt` of another config, and retries an out-of-memory run once with checkpointing;
 - the experiment engine: sweep runner on tiny CPU runs (parallel equals sequential, `init_from` waits, resume, failure handling: `test_sweep.py`), measurements on exact peakon fields (`test_measure.py`), every check rule with a PASS and a FAIL case (`test_check.py`).
 
@@ -666,6 +675,12 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 ---
 
 ## Changelog
+
+**2026-11-08: R04: exact two-pass chunked gradient for ch_nonlocal, chunked evaluation**
+- Case key `nl_chunk` of `peakon_field` (default 0, batches and training unchanged): chunked evaluation of the nonlocal residual (`nonlocal_fields`, `nonlocal_residual_of`) and the exact two-pass gradient `ch_nonlocal_two_pass` for both representations (section 6, "Chunked nonlocal term").
+- Registry `TWO_PASS` (`bpinn/losses/registry.py`); `trainer.loss_and_backward` used by the training closure.
+- `ut_node_index`: tolerance $10^{-3}\Delta$ for times below float64 precision (float64 unchanged).
+- `tests/test_nl_chunk.py`.
 
 **2026-11-07: R03: V1 spec and plan**
 - `experiments/R03_local_runs/`: `PLAN.md` and `spec.yaml` of validation V1 (`E07-p2-soft s0..2` and `E07-p1-soft s0` again with `precision=mixed`, thresholds V1a–V1c from brief R03).

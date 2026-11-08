@@ -76,6 +76,9 @@ def peakon_field_case(case_cfg, device):
         batch.update(_data_points(case_cfg, x_min, x_max, q0, p0, dtype, device))
     if case_cfg.get("nl_nt", 0) > 0:
         batch.update(_nonlocal_points(case_cfg, x_min, x_max, dtype, device))
+        chunk = int(case_cfg.get("nl_chunk", 0) or 0)
+        if chunk > 0:
+            batch["nl_chunk"] = chunk
     rep = case_cfg.get("field_rep", "u")
     if rep not in ("u", "ut"):
         raise ValueError(f"field_rep must be u or ut, not {rep}")

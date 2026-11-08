@@ -30,6 +30,15 @@ $u(x,t)=u_0(x)+\sum_{j<k}\tfrac{\Delta}{2}(v(x,s_j)+v(x,s_{j+1}))+\tfrac{t-s_k}{
 on the nodes $s_j=j\Delta$, $\Delta=T/$ut_nq, $k=\lfloor t/\Delta\rfloor$ in [0, ut_nq - 1]
 (field_u, _ut_field). A time on a node $s_m$ (m = 0..ut_nq, T included) uses $k=m$, so $u_t=v(x,s_m)$
 there.
+
+Chunking (case key nl_chunk, batch key nl_chunk, default 0: one graph over the whole grid). With
+nl_chunk > 0, ch_nonlocal_residual (and every value of ch_nonlocal) evaluates $U=u$, $U_x$, $U_t$ in
+x-chunks of at most nl_chunk points, detached (nonlocal_fields), and training uses the exact
+two-pass gradient ch_nonlocal_two_pass (registry TWO_PASS, called by the trainer): pass 1 computes
+$U,U_x,U_t$ (for field_rep ut: $V=v$, $V_x$ at the nodes, then $U=u_0+AV$, $U_x=u_0'+AV_x$ by the
+cumulative trapezoid sum $A$, $U_t=V$), makes them leaves and gets $g=\partial(wL_{nl})/\partial(\cdot)$ by
+autograd on these grid arrays; pass 2 recomputes the chunks with the graph and back-propagates
+$\sum(g_Uu+g_{U_x}u_x+g_{U_t}u_t)$ (or $\sum(g_Vv+g_{V_x}v_x)$) chunk by chunk into .grad.
 """
 
 import math
@@ -38,7 +47,7 @@ import numpy as np
 import torch
 
 from bpinn.autodiff import derivative
-from bpinn.losses.registry import LOSSES
+from bpinn.losses.registry import LOSSES, TWO_PASS
 from bpinn.physics.peakons import u_from_peakons
 
 
@@ -71,10 +80,12 @@ def ut_rep(batch):
 def ut_node_index(t, nq, t_max):
     r"""Node index k of each time (tensor) and whether the time is a node: $k=\lfloor t/\Delta\rfloor$
     clamped to [0, nq - 1], except that a time within $10^{-9}\Delta$ of a node $s_m$ (m = 0..nq)
-    gets k = m."""
-    r = t.detach().reshape(-1) / (t_max / nq)
+    gets k = m ($10^{-3}\Delta$ for times in a lower precision than float64, whose rounding is larger;
+    computed in float64)."""
+    tol = 1e-9 if t.dtype == torch.float64 else 1e-3
+    r = t.detach().reshape(-1).to(torch.float64) / (t_max / nq)
     m = torch.round(r)
-    at_node = (r - m).abs() <= 1e-9
+    at_node = (r - m).abs() <= tol
     k = torch.where(at_node, m.clamp(0, nq), torch.floor(r).clamp(0, nq - 1))
     return k.long(), at_node
 
@@ -238,10 +249,56 @@ def nonlocal_weights(x_min, x_max, n):
     return w
 
 
+def nl_chunk(batch):
+    """The batch's nl_chunk (0: no chunking)."""
+    return int(batch.get("nl_chunk", 0) or 0) if batch is not None else 0
+
+
+def _nl_x_chunks(batch, chunk):
+    """(start, stop) of the x-chunks of the nonlocal grid: each covers all nl_t times (plus the
+    node values of the u_t representation) with at most about `chunk` network points."""
+    nt, nx = batch["nl_t"].shape[0], batch["nl_x"].shape[0]
+    per_x = nt + (int(batch["ut_nq"]) + 1 if ut_rep(batch) else 0)
+    step = max(1, chunk // per_x)
+    return [(i, min(i + step, nx)) for i in range(0, nx, step)]
+
+
+def _nl_points(batch, a, b):
+    """Points (x, t) of the x-chunk [a, b) at all nl_t times, time-major, with requires_grad."""
+    nt = batch["nl_t"].shape[0]
+    xc = batch["nl_x"][a:b, 0].detach()
+    x = xc.repeat(nt).reshape(-1, 1).clone().requires_grad_(True)
+    t = batch["nl_t"][:, 0].detach().repeat_interleave(b - a).reshape(-1, 1).clone().requires_grad_(True)
+    return x, t
+
+
+def nonlocal_fields(u_fn, batch, chunk):
+    """U = u, U_x, U_t of a field on the nonlocal grid, (len(nl_t), len(nl_x)) each, detached,
+    evaluated in x-chunks (_nl_x_chunks) with autograd per chunk."""
+    nt = batch["nl_t"].shape[0]
+    out = [[], [], []]
+    for a, b in _nl_x_chunks(batch, chunk):
+        x, t = _nl_points(batch, a, b)
+        u = u_fn(x, t)
+        u_x, u_t = torch.autograd.grad(u.sum(), (x, t))
+        for lst, arr in zip(out, (u, u_x, u_t)):
+            lst.append(arr.detach().reshape(nt, b - a))
+    return tuple(torch.cat(lst, dim=1) for lst in out)
+
+
+def nonlocal_residual_of(U, U_x, U_t, batch):
+    """R = U_t + U U_x + P_x from the grid arrays (len(nl_t), len(nl_x)); P_x in float64."""
+    f = U ** 2 + 0.5 * U_x ** 2
+    p_x = torch.matmul(f.to(torch.float64), batch["nl_w"].to(torch.float64).T).to(f.dtype)
+    return (U_t + U * U_x) + p_x
+
+
 def ch_nonlocal_residual(u_fn, batch):
     """R = u_t + u u_x + P_x of any field on the nonlocal grid: shape (len(nl_t), len(nl_x)).
     u, u_t, u_x by autograd; P_x = (u^2 + u_x^2 / 2) @ nl_w^T at each time, in float64 (a float32
-    f is cast up and P_x back down)."""
+    f is cast up and P_x back down). With batch nl_chunk > 0: evaluated in x-chunks and detached."""
+    if nl_chunk(batch) > 0:
+        return nonlocal_residual_of(*nonlocal_fields(u_fn, batch, nl_chunk(batch)), batch)
     nt, nx = batch["nl_t"].shape[0], batch["nl_x"].shape[0]
     x = batch["nl_x"].reshape(1, nx).expand(nt, nx).reshape(-1, 1).clone().requires_grad_(True)
     t = batch["nl_t"].reshape(nt, 1).expand(nt, nx).reshape(-1, 1).clone().requires_grad_(True)
@@ -275,6 +332,100 @@ def field_data_of_field(u_fn, batch):
 
 def ch_nonlocal_of_field(u_fn, batch):
     return (ch_nonlocal_residual(u_fn, batch) ** 2).mean()
+
+
+def ut_network(model, x, t, batch):
+    """v(x, t): the network of the u_t representation on the normalised inputs (as in _ut_field)."""
+    return model(torch.cat([(x - batch["x_shift"]) / batch["x_scale"], t / batch["t_max"]], dim=1))
+
+
+def _node_points(batch):
+    """x and s of the node grid (len(nl_x) x (ut_nq + 1)), x-major, as in _ut_field."""
+    nq = int(batch["ut_nq"])
+    xs = batch["nl_x"][:, 0].detach()
+    s = torch.arange(nq + 1, dtype=xs.dtype, device=xs.device) * (batch["t_max"] / nq)
+    return xs.repeat_interleave(nq + 1), s.repeat(len(xs)), s
+
+
+def _node_values(model, batch, chunk, gV=None, gVx=None):
+    """Pass 1 (gV None): v and v_x at the node grid, detached, (len(nl_x), ut_nq + 1) each.
+    Pass 2: back-propagate sum(gV v + gVx v_x) chunk by chunk into the parameters' .grad."""
+    X, S, _ = _node_points(batch)
+    shape = (batch["nl_x"].shape[0], int(batch["ut_nq"]) + 1)
+    gV = gV.reshape(-1, 1) if gV is not None else None
+    gVx = gVx.reshape(-1, 1) if gVx is not None else None
+    vs, vxs = [], []
+    for a in range(0, len(X), chunk):
+        x = X[a:a + chunk].reshape(-1, 1).clone().requires_grad_(True)
+        v = ut_network(model, x, S[a:a + chunk].reshape(-1, 1), batch)
+        v_x = torch.autograd.grad(v.sum(), x, create_graph=gV is not None)[0]
+        if gV is None:
+            vs.append(v.detach())
+            vxs.append(v_x.detach())
+        else:
+            torch.autograd.backward((gV[a:a + chunk] * v + gVx[a:a + chunk] * v_x).sum())
+    if gV is None:
+        return torch.cat(vs).reshape(shape), torch.cat(vxs).reshape(shape)
+    return None
+
+
+def _ut_grid_from_nodes(V, V_x, batch):
+    r"""U, U_x, U_t on the nonlocal grid from the node arrays (all nl_t on nodes): the formula of
+    _ut_field, $U=u_0+C_k+	frac{t-s_k}{2}(v_k+v_k)$, $U_x=u_0'+C^x_k+	frac{t-s_k}{2}(v^x_k+v^x_k)$,
+    $U_t=	frac12(v_k+v_k)$, with C the cumulative trapezoid sum (float64)."""
+    nq, t_max = int(batch["ut_nq"]), batch["t_max"]
+    delta = t_max / nq
+    k, at_node = ut_node_index(batch["nl_t"], nq, t_max)
+    if not bool(at_node.all()):
+        raise ValueError("the two-pass gradient of field_rep ut needs every nl_t on a node "
+                         "(nl_times: uniform, nl_nt = ut_nq + 1)")
+    xx = batch["nl_x"][:, 0].detach().clone().requires_grad_(True)
+    u0 = u_from_peakons(xx, batch["q0"], batch["p0"])
+    u0_x = torch.autograd.grad(u0.sum(), xx)[0].detach()
+    u0 = u0.detach()
+    _, _, s = _node_points(batch)
+    dt = (batch["nl_t"][:, 0].detach() - s[k]).reshape(-1, 1)
+    C, C_x = trapezoid_cumsum(V, delta), trapezoid_cumsum(V_x, delta)
+    v, v_x = V[:, k].T, V_x[:, k].T
+    U = u0.reshape(1, -1) + C[:, k].T + 0.5 * dt * (v + v)
+    U_x = u0_x.reshape(1, -1) + C_x[:, k].T + 0.5 * dt * (v_x + v_x)
+    U_t = 0.5 * (v + v)
+    return U, U_x, U_t
+
+
+def _mean_sq(R):
+    return (R.to(torch.float64) ** 2).mean()
+
+
+def ch_nonlocal_two_pass(model, batch, cfg, weight):
+    """Exact gradient of weight * ch_nonlocal in two passes (module docstring), accumulated into the
+    parameters' .grad; returns the unweighted loss value (detached, float64)."""
+    chunk = nl_chunk(batch)
+    if ut_rep(batch):
+        V, V_x = _node_values(model, batch, chunk)
+        V.requires_grad_(True)
+        V_x.requires_grad_(True)
+        loss = _mean_sq(nonlocal_residual_of(*_ut_grid_from_nodes(V, V_x, batch), batch))
+        gV, gVx = torch.autograd.grad(weight * loss, (V, V_x))
+        _node_values(model, batch, chunk, gV, gVx)
+        return loss.detach()
+    u_fn = model_field(model, batch)
+    U, U_x, U_t = (a.requires_grad_(True) for a in nonlocal_fields(u_fn, batch, chunk))
+    loss = _mean_sq(nonlocal_residual_of(U, U_x, U_t, batch))
+    gU, gUx, gUt = torch.autograd.grad(weight * loss, (U, U_x, U_t))
+    for a, b in _nl_x_chunks(batch, chunk):
+        x, t = _nl_points(batch, a, b)
+        u = u_fn(x, t)
+        u_x, u_t = torch.autograd.grad(u.sum(), (x, t), create_graph=True)
+        col = slice(a, b)
+        s = (gU[:, col].reshape(-1, 1) * u + gUx[:, col].reshape(-1, 1) * u_x
+             + gUt[:, col].reshape(-1, 1) * u_t).sum()
+        torch.autograd.backward(s)
+    return loss.detach()
+
+
+ch_nonlocal_two_pass.active = lambda batch: nl_chunk(batch) > 0
+TWO_PASS.add("ch_nonlocal", ch_nonlocal_two_pass)
 
 
 FIELD_TERMS = {

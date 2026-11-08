@@ -10,6 +10,10 @@ Mid-run state (config key `ckpt_every` > 0): every ckpt_every optimiser steps `t
 resume.pt (save_resume) with the weights, optimiser state, stage index, step within the stage,
 global step, history, RNG states and elapsed time; `train(..., resume=state)` continues from it
 and gives the same weights and history as an uninterrupted run.
+
+Two-pass terms (registry TWO_PASS, e.g. ch_nonlocal with case nl_chunk > 0): the closure lets such a
+term accumulate its own exact gradient (loss_and_backward) and runs the ordinary backward() for
+the other terms; the total loss value is the same weighted sum.
 """
 
 import contextlib
@@ -22,6 +26,7 @@ import numpy as np
 import torch
 
 from bpinn.losses import LOSSES
+from bpinn.losses.registry import TWO_PASS
 from bpinn.optim import OPTIMIZERS
 
 PRECISIONS = ("float64", "mixed")
@@ -47,6 +52,39 @@ def compute_loss(model, batch, terms, cfg):
         total += weight * loss
         parts[loss_name] = loss.item()
     return total, parts
+
+
+def two_pass_terms(terms, batch):
+    """Names of the terms that compute their own gradient on this batch."""
+    names = set(TWO_PASS.names())
+    return {t["name"] for t in terms if t["name"] in names and TWO_PASS.get(t["name"]).active(batch)}
+
+
+def loss_and_backward(model, batch, terms, cfg):
+    """Weighted total and parts like compute_loss, with the gradient of the total accumulated into
+    .grad: two-pass terms by their own function, the rest by one backward()."""
+    split = two_pass_terms(terms, batch)
+    if not split:
+        total, parts = compute_loss(model, batch, terms, cfg)
+        total.backward()
+        return total, parts
+    if len(terms) == 0:
+        raise ValueError("At least 1 loss term required")
+    total = 0
+    parts = {}
+    for term in terms:
+        name, weight = term["name"], term["weight"]
+        if weight < 0:
+            raise ValueError(f"{name} loss cannot have negative weight, current weight is {weight}")
+        if name in split:
+            loss = TWO_PASS.get(name)(model, batch, cfg, weight)
+        else:
+            loss = LOSSES.get(name)(model, batch, cfg)
+        total += weight * loss
+        parts[name] = loss.item()
+    if torch.is_tensor(total) and total.requires_grad:
+        total.backward()
+    return total.detach(), parts
 
 
 def stage_dtype(precision, stage):
@@ -145,8 +183,7 @@ def train(model, batch, terms, stages, cfg, log_every, history=None, callback=No
 
             def closure():
                 optim.zero_grad()
-                total, parts = compute_loss(model, stage_batch, terms, cfg)
-                total.backward()
+                total, parts = loss_and_backward(model, stage_batch, terms, cfg)
                 last["total"] = total.item()
                 last["parts"] = parts
                 return total
