@@ -69,7 +69,8 @@ bfamily-pinn/
 │   ├── E09_nonlocal_two_peaks/   why ch_nonlocal misses on two peaks: loss ranking, time-resolved measures, warm start, separated / taller / longer peaks (same layout as E01)
 │   ├── E10_ut_representation/    predicting u_t (exact IC) vs u on the same uniform nonlocal times, and IC weight 10; T0 time-step check (same layout as E01)
 │   ├── R03_local_runs/           validation V1 of mixed precision: the E07 soft runs with precision=mixed (same layout as E01)
-│   └── E11_ic_crests/            IC points clustered at the initial crests, or 4000 uniform IC points, vs the E10 u control; T11a ch_ic per IC layout (same layout as E01)
+│   ├── E11_ic_crests/            IC points clustered at the initial crests, or 4000 uniform IC points, vs the E10 u control; T11a ch_ic per IC layout (same layout as E01)
+│   └── R05_lbfgs/                L-BFGS options benchmark (stall stop, no line search, float32 evaluation, history 20) from Adam-only checkpoints, nl_chunk and parallel throughput; bench.py does the throughput runs and the decision (same layout as E01)
 ├── reports/holden_raynaud/       summary tables and figures of the holden_raynaud family
 ├── tests/                        pytest suite (section 10)
 └── docs/STRUCTURE.md             this document
@@ -688,6 +689,9 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 ---
 
 ## Changelog
+
+**2026-11-09: R05: spec and plan**
+- `experiments/R05_lbfgs/`: `PLAN.md`, `spec.yaml` (Adam-only runs, 12 L-BFGS variants with `init_from`, measurements, curves against `time_s`) and `bench.py` (step 3 throughput runs through `python -m bpinn.run`; section 4 decision appended to `RESULTS.md`, optional `configs/optim/peakon_fast.yaml`).
 
 **2026-11-09: R05: L-BFGS options (stagnation stop, line search, float32 evaluation), stage-only training, configs, tests**
 - L-BFGS stage keys `line_search_fn`, `history_size` (builder) and trainer stage keys `stall_window`, `stall_rtol`, `eval_dtype` (section 6, "L-BFGS options and stage-only training"); defaults unchanged.

@@ -1,0 +1,148 @@
+# R05: L-BFGS options benchmark. Plan and decision rules: PLAN.md. The sweep does steps 1-2 and
+# the measurements; bench.py does step 3 (throughput) and section 4 (decision), see PLAN.md.
+# Run: python -m bpinn.sweep experiments/R05_lbfgs/spec.yaml --jobs 1
+name: R05
+title: R05 results
+commit: false
+common: [family=failure_study, model=field_mlp, loss=ch_nonlocal, dtype=float64, device=cuda, precision=mixed,
+         ++case.nl_chunk=120000, device_mem_fraction=0.85, ckpt_every=250, seed=0]
+
+steps:
+  # step 1: the Adam stage of peakon.yaml alone (E10 settings, eval_every 100)
+  - {type: run, run_name: "R05-adam-A", overrides: [case=peakon2_field_nl_dense, optim=peakon_adam, eval_every=100]}
+  - {type: run, run_name: "R05-adam-B", overrides: [case=peakon1p2_field_nl_dense, optim=peakon_adam, eval_every=100]}
+
+  # step 2: L-BFGS variants from the step-1 checkpoints, float64; order L0, L1, L3, L4, L2, L5 (A then B)
+  # L0 = peakon.yaml's L-BFGS stage; L1 = L0 + stall 10 / 1e-4; L2 = L0 without line search;
+  # L3 = L2 + L1's stall; L4 = L1 + float32 evaluation; L5 = L1 + history 20
+  - {type: run, run_name: "R05-L0-A", init_from: {run_name: "R05-adam-A"},
+     overrides: [case=peakon2_field_nl_dense, optim=peakon_lbfgs, eval_every=10]}
+  - {type: run, run_name: "R05-L0-B", init_from: {run_name: "R05-adam-B"},
+     overrides: [case=peakon1p2_field_nl_dense, optim=peakon_lbfgs, eval_every=10]}
+  - {type: run, run_name: "R05-L1-A", init_from: {run_name: "R05-adam-A"},
+     overrides: [case=peakon2_field_nl_dense, optim=peakon_lbfgs, eval_every=10, "optim.stages.0.stall_window=10", "optim.stages.0.stall_rtol=1.0e-4"]}
+  - {type: run, run_name: "R05-L1-B", init_from: {run_name: "R05-adam-B"},
+     overrides: [case=peakon1p2_field_nl_dense, optim=peakon_lbfgs, eval_every=10, "optim.stages.0.stall_window=10", "optim.stages.0.stall_rtol=1.0e-4"]}
+  - {type: run, run_name: "R05-L3-A", init_from: {run_name: "R05-adam-A"},
+     overrides: [case=peakon2_field_nl_dense, optim=peakon_lbfgs, eval_every=10, "optim.stages.0.line_search_fn=null", "optim.stages.0.stall_window=10", "optim.stages.0.stall_rtol=1.0e-4"]}
+  - {type: run, run_name: "R05-L3-B", init_from: {run_name: "R05-adam-B"},
+     overrides: [case=peakon1p2_field_nl_dense, optim=peakon_lbfgs, eval_every=10, "optim.stages.0.line_search_fn=null", "optim.stages.0.stall_window=10", "optim.stages.0.stall_rtol=1.0e-4"]}
+  - {type: run, run_name: "R05-L4-A", init_from: {run_name: "R05-adam-A"},
+     overrides: [case=peakon2_field_nl_dense, optim=peakon_lbfgs, eval_every=10, "optim.stages.0.stall_window=10", "optim.stages.0.stall_rtol=1.0e-4", "optim.stages.0.eval_dtype=float32"]}
+  - {type: run, run_name: "R05-L4-B", init_from: {run_name: "R05-adam-B"},
+     overrides: [case=peakon1p2_field_nl_dense, optim=peakon_lbfgs, eval_every=10, "optim.stages.0.stall_window=10", "optim.stages.0.stall_rtol=1.0e-4", "optim.stages.0.eval_dtype=float32"]}
+  - {type: run, run_name: "R05-L2-A", init_from: {run_name: "R05-adam-A"},
+     overrides: [case=peakon2_field_nl_dense, optim=peakon_lbfgs, eval_every=10, "optim.stages.0.line_search_fn=null"]}
+  - {type: run, run_name: "R05-L2-B", init_from: {run_name: "R05-adam-B"},
+     overrides: [case=peakon1p2_field_nl_dense, optim=peakon_lbfgs, eval_every=10, "optim.stages.0.line_search_fn=null"]}
+  - {type: run, run_name: "R05-L5-A", init_from: {run_name: "R05-adam-A"},
+     overrides: [case=peakon2_field_nl_dense, optim=peakon_lbfgs, eval_every=10, "optim.stages.0.stall_window=10", "optim.stages.0.stall_rtol=1.0e-4", "optim.stages.0.history_size=20"]}
+  - {type: run, run_name: "R05-L5-B", init_from: {run_name: "R05-adam-B"},
+     overrides: [case=peakon1p2_field_nl_dense, optim=peakon_lbfgs, eval_every=10, "optim.stages.0.stall_window=10", "optim.stages.0.stall_rtol=1.0e-4", "optim.stages.0.history_size=20"]}
+
+  # A: two peaks (peakon2_field_nl_dense), 401 times
+  - type: measure
+    name: lbfgs-A
+    out: lbfgs_A.csv
+    n_t: 401
+    select:
+      - {group: L0, family: failure_study, run_names: ["R05-L0-A"], columns: {config: A, variant: L0}}
+      - {group: L1, family: failure_study, run_names: ["R05-L1-A"], columns: {config: A, variant: L1}}
+      - {group: L2, family: failure_study, run_names: ["R05-L2-A"], columns: {config: A, variant: L2}}
+      - {group: L3, family: failure_study, run_names: ["R05-L3-A"], columns: {config: A, variant: L3}}
+      - {group: L4, family: failure_study, run_names: ["R05-L4-A"], columns: {config: A, variant: L4}}
+      - {group: L5, family: failure_study, run_names: ["R05-L5-A"], columns: {config: A, variant: L5}}
+    measures:
+      - name: meta
+        keys: {wall_s: wall_s, lbfgs_wall_s: lbfgs_wall_s, lbfgs_function_evals: lbfgs_function_evals,
+               stopped_early_at: stopped_early_at, eval_dtype: eval_dtype, total: final.loss_total,
+               ch_nonlocal: final.loss_ch_nonlocal, ch_ic: final.loss_ch_ic, ch_bc: final.loss_ch_bc,
+               gpu_mem_alloc_peak: gpu_mem_alloc_peak, gpu_mem_reserved_peak: gpu_mem_reserved_peak}
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: peaks_trajectory, n_peaks: 2, min_height: 0.05}
+      - {name: position_error_at, t: T, signed: true, columns: [lag_rear, lag_front]}
+      - name: conservation
+
+  # B: one peak, p = 2, T = 5 (peakon1p2_field_nl_dense), 401 times
+  - type: measure
+    name: lbfgs-B
+    out: lbfgs_B.csv
+    n_t: 401
+    select:
+      - {group: L0, family: failure_study, run_names: ["R05-L0-B"], columns: {config: B, variant: L0}}
+      - {group: L1, family: failure_study, run_names: ["R05-L1-B"], columns: {config: B, variant: L1}}
+      - {group: L2, family: failure_study, run_names: ["R05-L2-B"], columns: {config: B, variant: L2}}
+      - {group: L3, family: failure_study, run_names: ["R05-L3-B"], columns: {config: B, variant: L3}}
+      - {group: L4, family: failure_study, run_names: ["R05-L4-B"], columns: {config: B, variant: L4}}
+      - {group: L5, family: failure_study, run_names: ["R05-L5-B"], columns: {config: B, variant: L5}}
+    measures:
+      - name: meta
+        keys: {wall_s: wall_s, lbfgs_wall_s: lbfgs_wall_s, lbfgs_function_evals: lbfgs_function_evals,
+               stopped_early_at: stopped_early_at, eval_dtype: eval_dtype, total: final.loss_total,
+               ch_nonlocal: final.loss_ch_nonlocal, ch_ic: final.loss_ch_ic, ch_bc: final.loss_ch_bc,
+               gpu_mem_alloc_peak: gpu_mem_alloc_peak, gpu_mem_reserved_peak: gpu_mem_reserved_peak}
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - name: peak_trajectory
+      - {name: position_error_at, t: T, signed: true, columns: [lag]}
+      - name: conservation
+
+  # loss and rel L2 (tracker, every 10 L-BFGS steps) against training time time_s
+  - type: measure
+    name: curves
+    out: curves.csv
+    long_out: curves_long.csv
+    select:
+      - {group: L0, family: failure_study, run_names: ["R05-L0-A"], columns: {config: A, variant: L0}}
+      - {group: L1, family: failure_study, run_names: ["R05-L1-A"], columns: {config: A, variant: L1}}
+      - {group: L2, family: failure_study, run_names: ["R05-L2-A"], columns: {config: A, variant: L2}}
+      - {group: L3, family: failure_study, run_names: ["R05-L3-A"], columns: {config: A, variant: L3}}
+      - {group: L4, family: failure_study, run_names: ["R05-L4-A"], columns: {config: A, variant: L4}}
+      - {group: L5, family: failure_study, run_names: ["R05-L5-A"], columns: {config: A, variant: L5}}
+      - {group: L0, family: failure_study, run_names: ["R05-L0-B"], columns: {config: B, variant: L0}}
+      - {group: L1, family: failure_study, run_names: ["R05-L1-B"], columns: {config: B, variant: L1}}
+      - {group: L2, family: failure_study, run_names: ["R05-L2-B"], columns: {config: B, variant: L2}}
+      - {group: L3, family: failure_study, run_names: ["R05-L3-B"], columns: {config: B, variant: L3}}
+      - {group: L4, family: failure_study, run_names: ["R05-L4-B"], columns: {config: B, variant: L4}}
+      - {group: L5, family: failure_study, run_names: ["R05-L5-B"], columns: {config: B, variant: L5}}
+    measures:
+      - {name: meta, keys: {wall_s: wall_s}}
+      - {name: training_curves, columns: [time_s, total, rel_l2_u], dropna: total}
+
+  - type: check
+    name: summary
+
+predictions: []
+
+tables:
+  - title: "A (two peaks): L-BFGS variants from R05-adam-A; wall_s = whole run, lbfgs_wall_s = L-BFGS stage; total and terms = final losses on the training batch"
+    data: {csv: lbfgs_A.csv}
+    columns: [variant, run_name, wall_s, lbfgs_wall_s, lbfgs_function_evals, stopped_early_at, total, ch_nonlocal, ch_ic,
+              ch_bc, rel_l2_u, h1_rel_max, lag_front, lag_rear, E_drift, gpu_mem_reserved_peak]
+    formats: {wall_s: .0f, lbfgs_wall_s: .0f, lbfgs_function_evals: .0f, stopped_early_at: .0f, total: .3e,
+               ch_nonlocal: .3e, ch_ic: .3e, ch_bc: .3e, rel_l2_u: .4f, h1_rel_max: .4f, lag_front: .4f,
+               lag_rear: .4f, E_drift: .4f, gpu_mem_reserved_peak: .0f}
+  - title: "B (one peak, p = 2, T = 5): L-BFGS variants from R05-adam-B"
+    data: {csv: lbfgs_B.csv}
+    columns: [variant, run_name, wall_s, lbfgs_wall_s, lbfgs_function_evals, stopped_early_at, total, ch_nonlocal, ch_ic,
+              ch_bc, rel_l2_u, h1_rel_max, lag, E_drift, gpu_mem_reserved_peak]
+    formats: {wall_s: .0f, lbfgs_wall_s: .0f, lbfgs_function_evals: .0f, stopped_early_at: .0f, total: .3e,
+               ch_nonlocal: .3e, ch_ic: .3e, ch_bc: .3e, rel_l2_u: .4f, h1_rel_max: .4f, lag: .4f, E_drift: .4f,
+               gpu_mem_reserved_peak: .0f}
+
+plots:
+  - out: curves_A.png
+    title: "A: loss and rel L2 vs training time"
+    data: {csv: curves_long.csv, merge: {csv: curves.csv, by: run_name, columns: [config, variant]}, query: 'config == "A"'}
+    x: time_s
+    y: [total, rel_l2_u]
+    y_panels: true
+    group: variant
+    logy: true
+  - out: curves_B.png
+    title: "B: loss and rel L2 vs training time"
+    data: {csv: curves_long.csv, merge: {csv: curves.csv, by: run_name, columns: [config, variant]}, query: 'config == "B"'}
+    x: time_s
+    y: [total, rel_l2_u]
+    y_panels: true
+    group: variant
+    logy: true
