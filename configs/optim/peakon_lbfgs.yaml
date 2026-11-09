@@ -1,0 +1,15 @@
+# The L-BFGS stage of peakon.yaml alone (stage-only training), for init_from=<run dir of an
+# optim=peakon_adam run>. Every L-BFGS key is spelt out with its default, so the stage equals
+# peakon.yaml's; override with optim.stages.0.<key>=... Under precision=mixed the float64 model
+# loads the checkpoint, as at the stage switch of a combined run.
+stages:
+  - name: lbfgs
+    iters: 200
+    max_iter: 20
+    tolerance_change: 1.0e-15
+    tolerance_grad: 1.0e-12
+    line_search_fn: strong_wolfe   # null: no line search, fixed step lr
+    history_size: 50
+    stall_window: 0                # > 0: stop when the relative decrease over this many outer steps < stall_rtol
+    stall_rtol: 1.0e-4
+    eval_dtype: null               # float32: loss and gradient evaluated in a float32 twin of the model
