@@ -1,0 +1,6 @@
+# The Adam stage of peakon.yaml alone (stage-only training). The run saves checkpoint.pt as
+# usual; continue it with optim=peakon_lbfgs init_from=<run dir>.
+stages:
+  - name: adam
+    iters: 5000
+    lr: 1.0e-3

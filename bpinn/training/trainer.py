@@ -11,6 +11,16 @@ resume.pt (save_resume) with the weights, optimiser state, stage index, step wit
 global step, history, RNG states and elapsed time; `train(..., resume=state)` continues from it
 and gives the same weights and history as an uninterrupted run.
 
+Stage options read here (all off by default): stall_window w > 0 with stall_rtol r stops a stage
+after an outer step if $(L_{j-w}-L_j)/L_{j-w}<r$, where $L_j$ is the exact loss at the parameters
+after j outer steps of the stage, i.e. the value optim.step returns for outer step j+1 (no extra
+evaluation; after outer step k the test uses $L_{k-1}$, so the first possible stop is after step
+w+1); stats stopped_early_at = k, the number of outer steps done. eval_dtype float32 keeps
+the optimiser state and parameters in the stage's dtype and evaluates the loss and gradient in a
+float32 twin of the model (accumulations in float64 as always), the gradient cast back. stats (a dict
+passed to train) receives lbfgs_function_evals (closure calls of L-BFGS stages), lbfgs_wall_s (their
+wall time, tracker calls included), stopped_early_at and eval_dtype where they apply.
+
 Two-pass terms (registry TWO_PASS, e.g. ch_nonlocal with case nl_chunk > 0): the closure lets such a
 term accumulate its own exact gradient (loss_and_backward) and runs the ordinary backward() for
 the other terms; the total loss value is the same weighted sum.
@@ -139,15 +149,19 @@ def load_resume(path, device="cpu"):
 
 
 def train(model, batch, terms, stages, cfg, log_every, history=None, callback=None, eval_every=0,
-          precision="float64", ckpt_every=0, ckpt_path=None, ckpt_extra=None, resume=None):
+          precision="float64", ckpt_every=0, ckpt_path=None, ckpt_extra=None, resume=None, stats=None):
     """Trains the model according to the given stages and returns a global history.
 
     Optional callback(model) -> dict: if eval_every > 0, called every eval_every global steps
     and its values are added as extra columns to that step's history row.
-    precision, ckpt_every, ckpt_path, ckpt_extra (a dict stored in resume.pt) and resume (a state
-    from load_resume): see the module docstring."""
+    precision, ckpt_every, ckpt_path, ckpt_extra (a dict stored in resume.pt), resume (a state
+    from load_resume) and stats: see the module docstring."""
     if history is None:
         history = []
+    if stats is None:
+        stats = {}
+    if resume is not None:
+        stats.update(resume.get("stats", {}))
     global_step, first_stage, elapsed = 0, 0, 0.0
     if resume is not None:
         history[:] = resume["history"]
@@ -174,22 +188,65 @@ def train(model, batch, terms, stages, cfg, log_every, history=None, callback=No
                 stage_batch = batch
             optim = OPTIMIZERS.get(stage_name)(model.parameters(), stage)
             first_step = 0
+            losses = []
             if resume is not None and stage_index == first_stage:
                 model.load_state_dict(resume["model"])
                 optim.load_state_dict(resume["optim"])
                 set_rng_states(resume["rng"])
                 first_step = resume["step_in_stage"]
+                losses = list(resume.get("stage_losses", []))
             last = {}
+            is_lbfgs = stage_name == "lbfgs"
+            stall_window = int(stage.get("stall_window", 0) or 0)
+            stall_rtol = float(stage.get("stall_rtol", 1e-4))
+            eval_dtype = stage.get("eval_dtype")
+            if eval_dtype not in (None, "float32"):
+                raise ValueError(f"eval_dtype must be null or float32, not {eval_dtype!r}")
+            twin = None
+            if eval_dtype == "float32":
+                with default_dtype(torch.float32):
+                    twin = copy.deepcopy(model).to(torch.float32)
+                twin_batch = cast_batch(stage_batch, torch.float32)
+                stats["eval_dtype"] = "float32"
+            if is_lbfgs:
+                stats.setdefault("lbfgs_function_evals", 0)
+                stats.setdefault("lbfgs_wall_s", 0.0)
+            if stall_window > 0:
+                stats.setdefault("stopped_early_at", None)
+            wall_base, stage_t0 = stats.get("lbfgs_wall_s", 0.0), time.perf_counter()
+
+            def stage_wall():
+                return wall_base + time.perf_counter() - stage_t0
 
             def closure():
                 optim.zero_grad()
-                total, parts = loss_and_backward(model, stage_batch, terms, cfg)
+                if twin is None:
+                    total, parts = loss_and_backward(model, stage_batch, terms, cfg)
+                else:
+                    with torch.no_grad():
+                        for p32, p in zip(twin.parameters(), model.parameters()):
+                            p32.copy_(p)
+                    twin.zero_grad(set_to_none=True)
+                    with default_dtype(torch.float32):
+                        total, parts = loss_and_backward(twin, twin_batch, terms, cfg)
+                    for p, p32 in zip(model.parameters(), twin.parameters()):
+                        p.grad = p32.grad.to(p.dtype) if p32.grad is not None else torch.zeros_like(p)
+                if is_lbfgs:
+                    stats["lbfgs_function_evals"] += 1
                 last["total"] = total.item()
                 last["parts"] = parts
                 return total
 
             for step_in_stage in range(first_step, stage["iters"]):
-                optim.step(closure)
+                step_loss = optim.step(closure)
+                stop = False
+                if stall_window > 0:
+                    losses.append(float(step_loss))
+                    if len(losses) > stall_window:
+                        before = losses[-1 - stall_window]
+                        if (before - losses[-1]) / before < stall_rtol:
+                            stats["stopped_early_at"] = step_in_stage + 1
+                            stop = True
                 log_now = global_step % log_every == 0
                 eval_now = callback is not None and eval_every > 0 and global_step % eval_every == 0
                 if log_now or eval_now:
@@ -206,12 +263,19 @@ def train(model, batch, terms, stages, cfg, log_every, history=None, callback=No
                     history.append(row)
                     print(row)
                 global_step += 1
+                if is_lbfgs:
+                    stats["lbfgs_wall_s"] = stage_wall()
                 if ckpt_every > 0 and global_step % ckpt_every == 0:
                     save_resume({"model": model.state_dict(), "optim": optim.state_dict(),
-                                 "stage": stage_index, "step_in_stage": step_in_stage + 1,
+                                 "stage": stage_index, "step_in_stage": stage["iters"] if stop else step_in_stage + 1,
                                  "global_step": global_step, "history": copy.deepcopy(history),
                                  "rng": rng_states(), "elapsed": time.perf_counter() - start,
+                                 "stats": dict(stats), "stage_losses": list(losses),
                                  **(ckpt_extra or {})}, ckpt_path)
+                if stop:
+                    break
+            if is_lbfgs:
+                stats["lbfgs_wall_s"] = stage_wall()
     if precision != "float64":
         model.to(end_dtype)
     return history

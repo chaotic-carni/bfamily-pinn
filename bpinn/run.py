@@ -119,6 +119,7 @@ def main(cfg):
         tracker.start_run(cfg_dict, run_dir, cfg.tracking.uri)
 
     history = []
+    stats = {}
     try:
         model = build_model(cfg.model).to(device)
         if init_from:
@@ -134,7 +135,8 @@ def main(cfg):
                 meta["init_eval"] = callback(model)   # before the first optimizer step
         train(model, batch, terms, stages, cfg, cfg.log_every, history=history,
               callback=callback, eval_every=eval_every, precision=precision, ckpt_every=ckpt_every,
-              ckpt_path=resume_path, ckpt_extra={"config_hash": chash}, resume=resume)
+              ckpt_path=resume_path, ckpt_extra={"config_hash": chash}, resume=resume,
+              stats=stats)
         save_checkpoint(model, run_dir)
 
         arrays, final = final_evaluation(model ,batch, terms, cfg, device)
@@ -152,6 +154,7 @@ def main(cfg):
         meta["error"] = f"{type(err).__name__}: {err}"
         raise
     finally:
+        meta.update(stats)   # lbfgs_function_evals, lbfgs_wall_s, stopped_early_at, eval_dtype
         save_metrics(history, run_dir)
         meta["end_time"] = now_iso()
         meta["wall_s"] = prior_wall + time.perf_counter() - t_start
