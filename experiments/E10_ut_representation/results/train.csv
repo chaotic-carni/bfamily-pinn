@@ -1,0 +1,25 @@
+group,run_name,run,wall_s
+E10-ut-p2,E10-ut-p2 s0,runs/failure_study/2026-11-08_04-26-42_mlp_peakon2_s0,4963.385129278002
+E10-ut-p2,E10-ut-p2 s1,runs/failure_study/2026-11-08_12-41-09_mlp_peakon2_s1,5541.717556014999
+E10-ut-p2,E10-ut-p2 s2,runs/failure_study/2026-11-08_21-16-24_mlp_peakon2_s2,4980.279845958008
+E10-u-p2,E10-u-p2 s0,runs/failure_study/2026-11-08_05-49-35_mlp_peakon2_s0,4603.136715762994
+E10-u-p2,E10-u-p2 s1,runs/failure_study/2026-11-08_14-13-49_mlp_peakon2_s1,4626.886284857988
+E10-u-p2,E10-u-p2 s2,runs/failure_study/2026-11-08_22-39-35_mlp_peakon2_s2,4619.145763118999
+E10-ic10-p2,E10-ic10-p2 s0,runs/failure_study/2026-11-08_07-06-30_mlp_peakon2_s0,4597.351085200004
+E10-ic10-p2,E10-ic10-p2 s1,runs/failure_study/2026-11-08_15-31-08_mlp_peakon2_s1,4611.589105132996
+E10-ic10-p2,E10-ic10-p2 s2,runs/failure_study/2026-11-08_23-56-44_mlp_peakon2_s2,4602.0336104570015
+E07-p2-soft,E07-p2-soft s0,runs/failure_study/2026-10-29_11-48-44_mlp_peakon2_s0,2113.763486668002
+E07-p2-soft,E07-p2-soft s1,runs/failure_study/2026-10-29_14-26-59_mlp_peakon2_s1,2128.1069783099956
+E07-p2-soft,E07-p2-soft s2,runs/failure_study/2026-10-29_17-01-13_mlp_peakon2_s2,2627.412288530002
+E10-ut-p1h,E10-ut-p1h s0,runs/failure_study/2026-11-08_08-23-18_mlp_peakon1p2_s0,5024.751933499007
+E10-ut-p1h,E10-ut-p1h s1,runs/failure_study/2026-11-08_16-48-11_mlp_peakon1p2_s1,5032.293442590992
+E10-ut-p1h,E10-ut-p1h s2,runs/failure_study/2026-11-09_01-13-37_mlp_peakon1p2_s2,5064.0167274620035
+E10-u-p1h,E10-u-p1h s0,runs/failure_study/2026-11-08_09-47-14_mlp_peakon1p2_s0,4450.868251398999
+E10-u-p1h,E10-u-p1h s1,runs/failure_study/2026-11-08_18-12-14_mlp_peakon1p2_s1,6228.287704487011
+E10-u-p1h,E10-u-p1h s2,runs/failure_study/2026-11-09_02-38-11_mlp_peakon1p2_s2,4962.002694844006
+E10-ic10-p1h,E10-ic10-p1h s0,runs/failure_study/2026-11-08_11-01-36_mlp_peakon1p2_s0,5954.078042514004
+E10-ic10-p1h,E10-ic10-p1h s1,runs/failure_study/2026-11-08_19-56-16_mlp_peakon1p2_s1,4795.834966719005
+E10-ic10-p1h,E10-ic10-p1h s2,runs/failure_study/2026-11-09_04-01-04_mlp_peakon1p2_s2,4774.7360582890105
+E09-T9e-p2h,E09-T9e-p2h s0,runs/failure_study/2026-11-02_13-59-02_mlp_peakon1p2_s0,2159.693394185001
+E09-T9e-p2h,E09-T9e-p2h s1,runs/failure_study/2026-11-02_16-58-07_mlp_peakon1p2_s1,2599.1918252819996
+E09-T9e-p2h,E09-T9e-p2h s2,runs/failure_study/2026-11-02_19-29-52_mlp_peakon1p2_s2,2170.620157925001
