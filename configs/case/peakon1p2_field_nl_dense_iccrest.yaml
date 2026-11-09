@@ -1,0 +1,22 @@
+# peakon1p2_field_nl_dense.yaml with IC points also clustered at the initial crests (ic_points: crests). Same id.
+name: peakon_field
+id: peakon1p2
+n_peakons: 1
+q0: [0.0]
+p0: [2.0]
+b: 2.0
+period: null
+t_max: 5.0
+n_col: 128
+n_eval: 201
+n_x: 400
+x_pad: 8.0
+n_f: 3000
+col_seed: 12345    # seed of the collocation-point generator
+n_ic: 400
+n_bc: 100
+n_h1: 4000
+nl_nt: 401         # uniform times, 0 and T included
+nl_nx: 1201        # uniform x grid of the nonlocal term over the training domain
+nl_times: uniform  # equally spaced nonlocal times
+ic_points: crests  # n_ic uniform points plus ic_crest_n (41) points on [q0_i - 0.5, q0_i + 0.5] per crest

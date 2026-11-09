@@ -27,7 +27,7 @@ bfamily-pinn/
 │   │   ├── registry.py           CASES, EVALUATORS, TRACKERS
 │   │   ├── toy.py                toy ODE case
 │   │   ├── peakons.py            ODE-PINN peakon case and evaluator
-│   │   └── peakon_field.py       field-PINN peakon case (optional n_data points, col_seed, nl_times, field_rep), evaluator (chunked network pass), tracker
+│   │   └── peakon_field.py       field-PINN peakon case (optional n_data points, col_seed, nl_times, field_rep, nl_chunk, ic_points), evaluator (chunked network pass), tracker
 │   ├── diagnostics/              measurements of given fields or saved networks, no training
 │   │   ├── fields.py             analytic fields (FIELDS registry): smoothed travelling peakon, Gaussian control, peakon sum; exact reference field, FieldNetwork
 │   │   ├── field_scan.py         loss terms and related quantities of a field family over a parameter grid
@@ -49,7 +49,7 @@ bfamily-pinn/
 ├── configs/
 │   ├── config.yaml               defaults and top-level settings (seed, dtype, init_from, eval_every, precision, ckpt_every, device_mem_fraction, ...)
 │   ├── family/                   holden_raynaud, sandbox, failure_study
-│   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (fit by data), *_field_nl[_hard] (nonlocal grid), peakon2sep / peakon1p2 / peakon1T8 _field_nl (other peakon data), peakon2 / peakon1p2 _field_nl_dense (uniform nonlocal times) and _field_nl_ut (u_t representation), toy_sin
+│   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (fit by data), *_field_nl[_hard] (nonlocal grid), peakon2sep / peakon1p2 / peakon1T8 _field_nl (other peakon data), peakon2 / peakon1p2 _field_nl_dense (uniform nonlocal times) and _field_nl_ut (u_t representation), peakon2 / peakon1p2 _field_nl_dense_iccrest (IC points at the crests) and _field_nl_dense_icdense (4000 IC points), toy_sin
 │   ├── model/                    mlp, field_mlp, ode_pinn
 │   ├── loss/                     toy, peakon_ode, peakon_ode_H, ch_field, ch_field_hard, ch_nonlocal, ch_nonlocal_hard, ch_nonlocal_ic10 (IC weight 10), field_data
 │   └── optim/                    adam, lbfgs, adam_lbfgs, peakon, peakon_long (3x the peakon iterations)
@@ -168,7 +168,7 @@ The config only contains names (`model: ode_pinn`, `loss term: peakon_ode`). A *
 | `LOSSES` | `bpinn/losses/registry.py` | `toy_ode`, `toy_ic`, `peakon_ode`, `peakon_momentum`, `peakon_hamiltonian`, `ch_pde`, `ch_ic`, `ch_bc`, `field_data` |
 | `OPTIMIZERS` | `bpinn/optim/registry.py` | `adam`, `lbfgs` |
 | `FIELDS` | `bpinn/diagnostics/fields.py` | `peakon_field`, `gaussian_field`, `peakon_sum_field` |
-| `MEASURES` | `bpinn/analysis/measure.py` | `meta`, `evaluator`, `loss_terms`, `u_at`, `peak_position`, `peak_trajectory`, `peaks_trajectory`, `position_at`, `height_at`, `position_error_at`, `reference_trajectory`, `mean_speed`, `mean_height`, `speed_height_error`, `n_missing`, `conservation`, `drift_rate`, `error_vs_time`, `nonlocal_residual_vs_time`, `ut_reconstruction`, `training_curves` |
+| `MEASURES` | `bpinn/analysis/measure.py` | `meta`, `evaluator`, `loss_terms`, `u_at`, `peak_position`, `peak_trajectory`, `peaks_trajectory`, `position_at`, `height_at`, `position_error_at`, `reference_trajectory`, `mean_speed`, `mean_height`, `speed_height_error`, `n_missing`, `conservation`, `drift_rate`, `error_vs_time`, `nonlocal_residual_vs_time`, `ut_reconstruction`, `ic_at_crests`, `training_curves` |
 | `RULES` | `bpinn/analysis/check.py` | `all_lt`, `all_gt`, `mean_ratio_ge`, `monotone`, `within_range_of`, `argmin_within`, `equal_to_decimals`, `all_of`, `any_of` |
 
 A component registers itself with a decorator:
@@ -251,6 +251,8 @@ so $\nabla_\theta L_{nl}=\sum_{\text{points}}\big(g_U\,\partial_\theta u+g_{U_x}
 - The trainer's closure (`loss_and_backward`) zeroes the gradients, lets each active two-pass term accumulate its gradient, adds the other terms and runs one `backward()` for them; the total is the same weighted sum. Works for Adam and L-BFGS; under `precision: mixed` both passes run in the stage's dtype. Gradient and loss equal the single-graph ones to rounding (`tests/test_nl_chunk.py`).
 - Node rule in lower precision: `ut_node_index` uses the tolerance $10^{-9}\Delta$ for float64 times (unchanged) and $10^{-3}\Delta$ for float32 times, computed in float64, so float32 copies of the nodes are still nodes.
 
+**IC point layouts (`ic_points`).** Case key of `peakon_field`, default `uniform`: the `n_ic` points `torch.linspace(x_min, x_max, n_ic)` as before (batches unchanged). `crests`: those plus, for each initial crest $q_{0,i}$, `ic_crest_n` points (default 41) evenly spaced on $[q_{0,i}-h,q_{0,i}+h]$, $h$ = `ic_crest_halfwidth` (default 0.5), built as $q_{0,i}+h\cdot$`linspace(-1, 1, n)` with the middle offset set to 0, so $q_{0,i}$ itself is a point exactly when `ic_crest_n` is odd; clipped to the training domain, merged with the uniform points and sorted (duplicates kept). `u_ic` is the exact peakon sum at every point, as before. Cases `*_field_nl_dense_iccrest` (`ic_points: crests`) and `*_field_nl_dense_icdense` (`n_ic: 4000`), same `id` as the dense cases.
+
 **Exact reference field.** `fields.peakon_reference_field(q0, p0, b)` is the multipeakon solution $u=\sum_ip_i(t)e^{-|x-q_i(t)|}$, with $q_i,p_i$ from the RK solver at every distinct input time and linear in $t$ around it (slope from the peakon ODEs), so the value and $u_t$ by autograd are exact at every point. `FieldNetwork` wraps a field as a network of the field PINN (it takes the case's normalised inputs), and `reference_network(case_cfg, device)` gives the exact solution of a case that way, on the case with `hard_ic` false and `field_rep` `u`. In a `compare` step a group `{label, reference: true}` adds one row (`run_name` `reference`) with the same columns, its loss terms on the case batch; in a `measure` step a `select` entry `{reference: true, case, [case_overrides], group, columns}` adds one row measured like a network (no `meta.json`, so `meta` columns are NaN).
 
 ---
@@ -324,6 +326,7 @@ The ODE right-hand side is written once, in PyTorch, and used both by the refere
 - the full pipeline: a short run from the command line writes every file; a forced failure is recorded as failed; archive and undo work;
 - diagnostics: residual and loss of analytic fields, peak tracking (`test_trajectory.py`), conservation (`test_conservation.py`), loss comparison (`test_loss_compare.py`), field scan (`test_field_scan.py`);
 - the chunked nonlocal term (`test_nl_chunk.py`): two-pass gradient equals the single-graph gradient ($10^{-12}$ relative) for `field_rep` `u` and `ut` and several `nl_chunk` values (some not dividing the point count), same loss value; 20 Adam + 3 L-BFGS steps give the same weights ($10^{-10}$); chunked evaluation equals the single graph; defaults unchanged; float32 times are nodes; mixed precision with chunks;
+- IC layouts (`test_ic_crests.py`): the uniform layout is the old batch; the crest layout contains every $q_{0,i}$, has $n_{ic}+41\times$(crests) points on the E11 cases, is sorted, has `u_ic` $=u_0$, changes nothing else, clips to the domain; `ic_at_crests` on the exact field has errors $<10^{-12}$;
 - long local runs (`test_local_runs.py`): activation checkpointing gives the same outputs and gradients ($10^{-12}$); a run interrupted inside the Adam or the L-BFGS stage and resumed from `resume.pt` gives bitwise the same weights and history as an uninterrupted one (float64 and mixed); writing checkpoints changes nothing; default precision is bitwise the old training loop; under `mixed` the Adam stage is float32 and L-BFGS float64, and the cumulative sum and the $P_x$ product run in float64; the sweep resumes an interrupted run in the same folder, ignores a `resume.pt` of another config, and retries an out-of-memory run once with checkpointing;
 - the experiment engine: sweep runner on tiny CPU runs (parallel equals sequential, `init_from` waits, resume, failure handling: `test_sweep.py`), measurements on exact peakon fields (`test_measure.py`), every check rule with a PASS and a FAIL case (`test_check.py`).
 
@@ -419,6 +422,7 @@ and check on it with `cat experiments/<name>/results/STATUS.md` or `tail -n 30 e
 | `drift_rate` {windows: {column: [t0, t1]}, quantity} | $(Q(t_0)-Q(t_1))/(t_1-t_0)$ of $Q$ = `E` (default) or `M` from a `conservation` measure before it |
 | `error_vs_time` {at, column} | none, or `err_t{t}` at the times in `at`; long `err_t`: $\|\hat u(\cdot,t)-u(\cdot,t)\|_{L^2}/\|u(\cdot,t)\|_{L^2}$ on the evaluator's $x$ grid at each grid time (over the evaluator's times it combines to `rel_l2_u`) |
 | `nonlocal_residual_vs_time` {n_t, chunk} | `R2_dense` (mean $R^2$ of `ch_nonlocal` over n_t uniform times, default the grid), `R2_train` (over the batch's `nl_t`), `R2_ratio`; long `R2_t` (own long table if n_t differs from the grid) |
+| `ic_at_crests` | at each initial crest $q_{0,i}$ (left to right, $i=1,2,\dots$): `u0hat_c{i}` $=\hat u(q_{0,i},0)$ and `u0err_c{i}` $=|\hat u(q_{0,i},0)/u_0(q_{0,i})-1|$ |
 | `ut_reconstruction` {nq} | for a network predicting $u$ (or a reference row): `rec_rel_l2_nq{n}`, `rec_max_nq{n}` for each n, the trapezoid rebuild of the $u_t$ representation from $v=\partial_tu$ (autograd) at $T/n$ steps against $u$ itself, on the evaluator's $(t,x)$ grid |
 | `training_curves` {columns, dropna} | rows of `metrics.csv` into the long table |
 
@@ -675,6 +679,11 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 ---
 
 ## Changelog
+
+**2026-11-09: E11: crest-placed initial-condition points, configs and tests**
+- Case key `ic_points: uniform | crests` of `peakon_field` with `ic_crest_n`, `ic_crest_halfwidth` (`_ic_points`; default `uniform`, batches unchanged).
+- Measure `ic_at_crests`.
+- Cases `peakon2_field_nl_dense_iccrest`, `peakon1p2_field_nl_dense_iccrest`, `peakon2_field_nl_dense_icdense`, `peakon1p2_field_nl_dense_icdense`. `tests/test_ic_crests.py`.
 
 **2026-11-08: E10: local-run settings (R04)**
 - `experiments/E10_ut_representation/spec.yaml`: `common` gains `precision=mixed`, `++case.nl_chunk=120000`, `device_mem_fraction=0.85`, `ckpt_every=250`; P16f compares `E10-u-p2` with `R03-V1-mixed-p2`, which joins the two-peak measurement `p2`. `PLAN.md`: section "Local-run settings (R04)" (memory check, `nl_chunk` choice, projected time).

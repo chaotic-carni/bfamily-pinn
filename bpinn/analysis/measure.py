@@ -242,6 +242,25 @@ def height_at(ctx, t, columns):
     return {c: float(h[ctx.index(t), i]) for i, c in enumerate(columns)}
 
 
+@MEASURES.register("ic_at_crests")
+def ic_at_crests(ctx):
+    r"""At each initial crest $q_{0,i}$ (left to right, i = 1, 2, ...): the network's $\hat u(q_{0,i},0)$
+    (u0hat_c{i}) and its relative error against $u_0(q_{0,i})$ (u0err_c{i})."""
+    q0 = torch.tensor(list(ctx.cfg.q0), dtype=torch.float64)
+    p0 = torch.tensor(list(ctx.cfg.p0), dtype=torch.float64)
+    q = torch.sort(q0).values
+    u0 = u_from_peakons(q, q0, p0)
+    u_fn, dtype, device = as_field(ctx.model, ctx.batch)
+    x = q.to(dtype=dtype, device=device).reshape(-1, 1)
+    with torch.no_grad():
+        u_hat = u_fn(x, torch.zeros_like(x)).double().cpu().reshape(-1)
+    out = {}
+    for i in range(len(q)):
+        out[f"u0hat_c{i + 1}"] = float(u_hat[i])
+        out[f"u0err_c{i + 1}"] = float(abs(u_hat[i] / u0[i] - 1))
+    return out
+
+
 def _reference_positions(cfg, t):
     q0 = torch.tensor(list(cfg.q0), dtype=torch.float64)
     p0 = torch.tensor(list(cfg.p0), dtype=torch.float64)

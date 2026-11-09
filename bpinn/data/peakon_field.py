@@ -39,6 +39,27 @@ def _domain(case_cfg, ref):
     return x_min, x_max
 
 
+def _ic_points(case_cfg, q0, x_min, x_max, dtype):
+    """IC points (n, 1). ic_points uniform (default): n_ic evenly spaced over the training domain.
+    crests: those plus, for each initial crest q0_i, ic_crest_n points (default 41) evenly spaced on
+    [q0_i - h, q0_i + h], h = ic_crest_halfwidth (default 0.5), with q0_i itself exactly when
+    ic_crest_n is odd; clipped to the domain, merged and sorted (duplicates kept)."""
+    x_ic = torch.linspace(x_min, x_max, case_cfg.n_ic, dtype=dtype)
+    kind = case_cfg.get("ic_points", "uniform")
+    if kind == "crests":
+        n, h = int(case_cfg.get("ic_crest_n", 41)), float(case_cfg.get("ic_crest_halfwidth", 0.5))
+        offsets = torch.linspace(-1.0, 1.0, n, dtype=dtype)
+        if n % 2 == 1:
+            offsets[n // 2] = 0.0
+        clusters = [float(q) + h * offsets for q in q0]
+        pts = torch.cat([x_ic, *clusters])
+        pts = pts[(pts >= x_min) & (pts <= x_max)]
+        x_ic = torch.sort(pts).values
+    elif kind != "uniform":
+        raise ValueError(f"ic_points must be uniform or crests, not {kind}")
+    return x_ic.reshape(-1, 1)
+
+
 @CASES.register("peakon_field")
 def peakon_field_case(case_cfg, device):
     if case_cfg.period is not None:
@@ -54,7 +75,7 @@ def peakon_field_case(case_cfg, device):
     gen = torch.Generator().manual_seed(int(case_cfg.get("col_seed", 12345)))
     x_f = x_min + (x_max - x_min) * torch.rand(case_cfg.n_f, 1, generator=gen, dtype=dtype)
     t_f = case_cfg.t_max * torch.rand(case_cfg.n_f, 1, generator=gen, dtype=dtype)
-    x_ic = torch.linspace(x_min, x_max, case_cfg.n_ic, dtype=dtype).reshape(-1, 1)
+    x_ic = _ic_points(case_cfg, q0, x_min, x_max, dtype)
     u_ic = u_from_peakons(x_ic[:, 0].double(), torch.from_numpy(q0), torch.from_numpy(p0))
     t_bc = torch.linspace(0.0, case_cfg.t_max, case_cfg.n_bc, dtype=dtype)
     x_bc = torch.cat([torch.full_like(t_bc, x_min), torch.full_like(t_bc, x_max)])
