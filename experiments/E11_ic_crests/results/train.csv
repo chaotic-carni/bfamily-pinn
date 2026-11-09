@@ -1,0 +1,19 @@
+group,run_name,run,wall_s
+E11-crest-p2,E11-crest-p2 s0,runs/failure_study/2026-11-09_05-53-42_mlp_peakon2_s0,4647.980950935991
+E11-crest-p2,E11-crest-p2 s1,runs/failure_study/2026-11-09_11-10-41_mlp_peakon2_s1,4642.76126644999
+E11-crest-p2,E11-crest-p2 s2,runs/failure_study/2026-11-09_16-26-47_mlp_peakon2_s2,4646.923340535985
+E11-dense-p2,E11-dense-p2 s0,runs/failure_study/2026-11-09_07-11-21_mlp_peakon2_s0,4606.261782011003
+E11-dense-p2,E11-dense-p2 s1,runs/failure_study/2026-11-09_12-28-19_mlp_peakon2_s1,4638.506956258003
+E11-dense-p2,E11-dense-p2 s2,runs/failure_study/2026-11-09_17-44-32_mlp_peakon2_s2,4672.867875229014
+E10-u-p2,E10-u-p2 s0,runs/failure_study/2026-11-08_05-49-35_mlp_peakon2_s0,4603.136715762994
+E10-u-p2,E10-u-p2 s1,runs/failure_study/2026-11-08_14-13-49_mlp_peakon2_s1,4626.886284857988
+E10-u-p2,E10-u-p2 s2,runs/failure_study/2026-11-08_22-39-35_mlp_peakon2_s2,4619.145763118999
+E11-crest-p1h,E11-crest-p1h s0,runs/failure_study/2026-11-09_08-28-18_mlp_peakon1p2_s0,4831.532508656004
+E11-crest-p1h,E11-crest-p1h s1,runs/failure_study/2026-11-09_13-45-51_mlp_peakon1p2_s1,4783.2149951919855
+E11-crest-p1h,E11-crest-p1h s2,runs/failure_study/2026-11-09_19-02-43_mlp_peakon1p2_s2,4811.108209539001
+E11-dense-p1h,E11-dense-p1h s0,runs/failure_study/2026-11-09_09-49-00_mlp_peakon1p2_s0,4890.56288990099
+E11-dense-p1h,E11-dense-p1h s1,runs/failure_study/2026-11-09_15-05-45_mlp_peakon1p2_s1,4846.860692050017
+E11-dense-p1h,E11-dense-p1h s2,runs/failure_study/2026-11-09_20-23-09_mlp_peakon1p2_s2,4900.166949595994
+E10-u-p1h,E10-u-p1h s0,runs/failure_study/2026-11-08_09-47-14_mlp_peakon1p2_s0,4450.868251398999
+E10-u-p1h,E10-u-p1h s1,runs/failure_study/2026-11-08_18-12-14_mlp_peakon1p2_s1,6228.287704487011
+E10-u-p1h,E10-u-p1h s2,runs/failure_study/2026-11-09_02-38-11_mlp_peakon1p2_s2,4962.002694844006
