@@ -68,7 +68,8 @@ bfamily-pinn/
 │   ├── E08_nonlocal_points/      the soft-IC ch_nonlocal runs retrained on the three E06 point sets (same layout as E01)
 │   ├── E09_nonlocal_two_peaks/   why ch_nonlocal misses on two peaks: loss ranking, time-resolved measures, warm start, separated / taller / longer peaks (same layout as E01)
 │   ├── E10_ut_representation/    predicting u_t (exact IC) vs u on the same uniform nonlocal times, and IC weight 10; T0 time-step check (same layout as E01)
-│   └── R03_local_runs/           validation V1 of mixed precision: the E07 soft runs with precision=mixed (same layout as E01)
+│   ├── R03_local_runs/           validation V1 of mixed precision: the E07 soft runs with precision=mixed (same layout as E01)
+│   └── E11_ic_crests/            IC points clustered at the initial crests, or 4000 uniform IC points, vs the E10 u control; T11a ch_ic per IC layout (same layout as E01)
 ├── reports/holden_raynaud/       summary tables and figures of the holden_raynaud family
 ├── tests/                        pytest suite (section 10)
 └── docs/STRUCTURE.md             this document
@@ -679,6 +680,9 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 ---
 
 ## Changelog
+
+**2026-11-09: E11: spec and plan**
+- `experiments/E11_ic_crests/`: `PLAN.md` (brief sections 0, 4 and 5) and `spec.yaml` (T11a compares with `case_overrides: [nl_chunk=120000]`, 12 runs with the E10 settings, measurements with `ic_at_crests`, predictions P17a–P17f; P17a's ratio $\geq10$ is checked as $>10$).
 
 **2026-11-09: E11: crest-placed initial-condition points, configs and tests**
 - Case key `ic_points: uniform | crests` of `peakon_field` with `ic_crest_n`, `ic_crest_halfwidth` (`_ic_points`; default `uniform`, batches unchanged).

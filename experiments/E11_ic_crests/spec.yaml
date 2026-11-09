@@ -1,0 +1,381 @@
+# E11: initial-condition points at the crests. Plan and thresholds: PLAN.md.
+# Run: python -m bpinn.sweep experiments/E11_ic_crests/spec.yaml --jobs 1
+name: E11
+title: E11 results
+# the E10 settings (read from the E10-u runs' config.yaml); loss per run
+common: [family=failure_study, model=field_mlp, optim=peakon, dtype=float64, device=cuda, eval_every=100, precision=mixed,
+         ++case.nl_chunk=120000, device_mem_fraction=0.85, ckpt_every=250]
+
+steps:
+  # T11a: ch_ic of the E10-u networks (and the exact field) on each IC layout, no training
+  - type: compare
+    name: t11a-p2-uniform
+    out: t11a_p2_uniform.csv
+    case: peakon2_field_nl_dense
+    case_overrides: ["nl_chunk=120000"]
+    loss: ch_nonlocal
+    groups:
+      - {label: exact, reference: true}
+      - {label: control, family: failure_study, run_names: ["E10-u-p2 s0", "E10-u-p2 s1", "E10-u-p2 s2"]}
+  - type: compare
+    name: t11a-p2-crest
+    out: t11a_p2_crest.csv
+    case: peakon2_field_nl_dense_iccrest
+    case_overrides: ["nl_chunk=120000"]
+    loss: ch_nonlocal
+    groups:
+      - {label: exact, reference: true}
+      - {label: control, family: failure_study, run_names: ["E10-u-p2 s0", "E10-u-p2 s1", "E10-u-p2 s2"]}
+  - type: compare
+    name: t11a-p2-dense
+    out: t11a_p2_dense.csv
+    case: peakon2_field_nl_dense_icdense
+    case_overrides: ["nl_chunk=120000"]
+    loss: ch_nonlocal
+    groups:
+      - {label: exact, reference: true}
+      - {label: control, family: failure_study, run_names: ["E10-u-p2 s0", "E10-u-p2 s1", "E10-u-p2 s2"]}
+  - type: compare
+    name: t11a-p1h-uniform
+    out: t11a_p1h_uniform.csv
+    case: peakon1p2_field_nl_dense
+    case_overrides: ["nl_chunk=120000"]
+    loss: ch_nonlocal
+    groups:
+      - {label: exact, reference: true}
+      - {label: control, family: failure_study, run_names: ["E10-u-p1h s0", "E10-u-p1h s1", "E10-u-p1h s2"]}
+  - type: compare
+    name: t11a-p1h-crest
+    out: t11a_p1h_crest.csv
+    case: peakon1p2_field_nl_dense_iccrest
+    case_overrides: ["nl_chunk=120000"]
+    loss: ch_nonlocal
+    groups:
+      - {label: exact, reference: true}
+      - {label: control, family: failure_study, run_names: ["E10-u-p1h s0", "E10-u-p1h s1", "E10-u-p1h s2"]}
+  - type: compare
+    name: t11a-p1h-dense
+    out: t11a_p1h_dense.csv
+    case: peakon1p2_field_nl_dense_icdense
+    case_overrides: ["nl_chunk=120000"]
+    loss: ch_nonlocal
+    groups:
+      - {label: exact, reference: true}
+      - {label: control, family: failure_study, run_names: ["E10-u-p1h s0", "E10-u-p1h s1", "E10-u-p1h s2"]}
+
+  # order: crest-p2, dense-p2, crest-p1h, dense-p1h for seed 0, then seed 1, then seed 2
+  - {type: run, matrix: {k: [0]}, run_name: "E11-crest-p2 s{k}", overrides: ["seed={k}", case=peakon2_field_nl_dense_iccrest, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [0]}, run_name: "E11-dense-p2 s{k}", overrides: ["seed={k}", case=peakon2_field_nl_dense_icdense, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [0]}, run_name: "E11-crest-p1h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl_dense_iccrest, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [0]}, run_name: "E11-dense-p1h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl_dense_icdense, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [1]}, run_name: "E11-crest-p2 s{k}", overrides: ["seed={k}", case=peakon2_field_nl_dense_iccrest, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [1]}, run_name: "E11-dense-p2 s{k}", overrides: ["seed={k}", case=peakon2_field_nl_dense_icdense, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [1]}, run_name: "E11-crest-p1h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl_dense_iccrest, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [1]}, run_name: "E11-dense-p1h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl_dense_icdense, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [2]}, run_name: "E11-crest-p2 s{k}", overrides: ["seed={k}", case=peakon2_field_nl_dense_iccrest, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [2]}, run_name: "E11-dense-p2 s{k}", overrides: ["seed={k}", case=peakon2_field_nl_dense_icdense, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [2]}, run_name: "E11-crest-p1h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl_dense_iccrest, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [2]}, run_name: "E11-dense-p1h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl_dense_icdense, loss=ch_nonlocal]}
+
+  # two peaks: the two E11 arms and the control E10-u-p2, each on its own case, 401 times
+  - type: measure
+    name: p2
+    out: p2.csv
+    long_out: p2_curves.csv
+    n_t: 401
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E11-crest-p2, family: failure_study,
+         run_names: ["E11-crest-p2 s{k}"], columns: {arm: crest, seed: "{k}", case_id: peakon2}}
+      - {matrix: {k: [0, 1, 2]}, group: E11-dense-p2, family: failure_study,
+         run_names: ["E11-dense-p2 s{k}"], columns: {arm: dense, seed: "{k}", case_id: peakon2}}
+      - {matrix: {k: [0, 1, 2]}, group: E10-u-p2, family: failure_study,
+         run_names: ["E10-u-p2 s{k}"], columns: {arm: u, seed: "{k}", case_id: peakon2}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field, total: true}
+      - {name: loss_terms, terms: [ch_nonlocal]}
+      - {name: peaks_trajectory, n_peaks: 2, min_height: 0.05, long: {q: "q{i}", h: "h{i}"}}
+      - {name: reference_trajectory, long: {q: "q{i}_ref", h: "h{i}_ref"}}
+      - {name: height_at, t: 0, columns: [h0_front, h0_rear]}
+      - {name: position_at, t: T, columns: [q1_T, q2_T]}
+      - {name: position_error_at, t: T, signed: true, columns: [lag_rear, lag_front]}
+      - {name: n_missing, t0: 1, t1: 7, times_column: n_times}
+      - name: peak_position
+      - name: ic_at_crests
+      - {name: conservation, long: true}
+      - {name: drift_rate, quantity: E, windows: {E_rate_all: [0.5, 8], E_rate_coll: [2.5, 4],
+                                                  E_rate_pre: [0.5, 2.5], E_rate_post: [4, 8]}}
+      - {name: error_vs_time, at: [1, 2, 4, 6, 8]}
+      - {name: nonlocal_residual_vs_time, n_t: 401}
+      - {name: meta, keys: {wall_s: wall_s}}
+
+  # one peak, p = 2, T = 5: the two E11 arms and the control E10-u-p1h, 401 times
+  - type: measure
+    name: p1
+    out: p1.csv
+    long_out: p1_curves.csv
+    n_t: 401
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E11-crest-p1h, family: failure_study,
+         run_names: ["E11-crest-p1h s{k}"], columns: {arm: crest, seed: "{k}", case_id: peakon1p2}}
+      - {matrix: {k: [0, 1, 2]}, group: E11-dense-p1h, family: failure_study,
+         run_names: ["E11-dense-p1h s{k}"], columns: {arm: dense, seed: "{k}", case_id: peakon1p2}}
+      - {matrix: {k: [0, 1, 2]}, group: E10-u-p1h, family: failure_study,
+         run_names: ["E10-u-p1h s{k}"], columns: {arm: u, seed: "{k}", case_id: peakon1p2}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field, total: true}
+      - {name: loss_terms, terms: [ch_nonlocal]}
+      - {name: peak_trajectory, long: {q: q_hat, h: h_hat}}
+      - {name: reference_trajectory, long: {q: q_ref, h: h_ref}}
+      - {name: height_at, t: 0, columns: [h_0]}
+      - {name: position_at, t: T, columns: [q_T]}
+      - {name: position_error_at, t: T, signed: true, columns: [lag]}
+      - name: peak_position
+      - name: ic_at_crests
+      - {name: conservation, long: true}
+      - {name: drift_rate, quantity: E, windows: {E_rate_all: [0.5, 5]}}
+      - {name: error_vs_time, at: [1, 2, 3, 4, 5]}
+      - {name: nonlocal_residual_vs_time, n_t: 401}
+      - {name: meta, keys: {wall_s: wall_s}}
+
+  # training curves: total of each run's own loss, and rel L2 every 100 steps
+  - type: measure
+    name: train
+    out: train.csv
+    long_out: train_curves.csv
+    select: &train_select
+      - {matrix: {k: [0, 1, 2]}, group: E11-crest-p2, family: failure_study, run_names: ["E11-crest-p2 s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E11-dense-p2, family: failure_study, run_names: ["E11-dense-p2 s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E10-u-p2, family: failure_study, run_names: ["E10-u-p2 s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E11-crest-p1h, family: failure_study, run_names: ["E11-crest-p1h s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E11-dense-p1h, family: failure_study, run_names: ["E11-dense-p1h s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E10-u-p1h, family: failure_study, run_names: ["E10-u-p1h s{k}"]}
+    measures:
+      - {name: meta, keys: {wall_s: wall_s}}
+      - {name: training_curves, columns: [total], dropna: total}
+
+  - type: measure
+    name: train-rel
+    out: train_rel.csv
+    long_out: train_rel_curves.csv
+    select: *train_select
+    measures:
+      - {name: meta, keys: {start_rel_l2_u: init_eval.rel_l2_u, end_rel_l2_u: end_eval.rel_l2_u}}
+      - {name: training_curves, columns: [rel_l2_u], dropna: rel_l2_u}
+
+  - type: check
+    name: summary
+
+predictions:
+  - id: P17a
+    statement: "The crest layout makes the tip error visible to the IC term. T11a: `ch_ic` of each `E10-u` network on the crest layout vs the uniform layout, both cases, threshold: ratio $\\geq 10$ for all 6 (checked as $>10$)"
+    data:
+      concat:
+        - {csv: t11a_p2_uniform.csv, assign: {layout: uniform, case_id: peakon2}}
+        - {csv: t11a_p2_crest.csv, assign: {layout: crest, case_id: peakon2}}
+        - {csv: t11a_p1h_uniform.csv, assign: {layout: uniform, case_id: peakon1p2}}
+        - {csv: t11a_p1h_crest.csv, assign: {layout: crest, case_id: peakon1p2}}
+      query: 'group == "control"'
+      groupby: [case_id, run_name]
+      agg:
+        ch_ic_crest: [first, ch_ic, 'layout == "crest"']
+        ch_ic_uniform: [first, ch_ic, 'layout == "uniform"']
+      post: {ratio: "ch_ic_crest / ch_ic_uniform"}
+    expect_rows: 6
+    show: [case_id, run_name, ch_ic_crest, ch_ic_uniform, ratio]
+    formats: {ch_ic_crest: .3e, ch_ic_uniform: .3e, ratio: .3f}
+    rule: {name: all_gt, column: ratio, threshold: 10}
+
+  - id: P17b
+    statement: "Crest IC points remove the starting-height deficit. `E11-crest-*`: relative error of the tall crest's starting height (`h0_front` vs 2.009158, `h_0` vs 2), threshold: all 6 $<0.005$ (control: 0.012–0.017)"
+    data:
+      concat:
+        - {csv: p2.csv, query: 'arm == "crest"', derive: {h0_err: "abs(h0_front / 2.009157819444367 - 1)"}}
+        - {csv: p1.csv, query: 'arm == "crest"', derive: {h0_err: "abs(h_0 / 2 - 1)"}}
+    expect_rows: 6
+    show: [group, run_name, h0_front, h_0, h0_err]
+    formats: {h0_front: .5f, h_0: .5f, h0_err: .3e}
+    rule: {name: all_lt, column: h0_err, threshold: 0.005}
+
+  - id: P17c
+    statement: "Dense IC points also remove it. `E11-dense-*`: relative error of the tall crest's starting height (`h0_front` vs 2.009158, `h_0` vs 2), threshold: all 6 $<0.005$"
+    data:
+      concat:
+        - {csv: p2.csv, query: 'arm == "dense"', derive: {h0_err: "abs(h0_front / 2.009157819444367 - 1)"}}
+        - {csv: p1.csv, query: 'arm == "dense"', derive: {h0_err: "abs(h_0 / 2 - 1)"}}
+    expect_rows: 6
+    show: [group, run_name, h0_front, h_0, h0_err]
+    formats: {h0_front: .5f, h_0: .5f, h0_err: .3e}
+    rule: {name: all_lt, column: h0_err, threshold: 0.005}
+
+  - id: P17d
+    statement: "A right start lowers the error. `rel_l2_u` ratio `crest` / `E10-u`, paired by seed, both cases, threshold: all 6 $<0.8$"
+    data:
+      concat: [{csv: p2.csv}, {csv: p1.csv}]
+      query: 'arm in ["crest", "u"]'
+      groupby: [case_id, seed]
+      agg:
+        crest: [first, rel_l2_u, 'arm == "crest"']
+        u: [first, rel_l2_u, 'arm == "u"']
+      post: {ratio: "crest / u"}
+    expect_rows: 6
+    show: [case_id, seed, crest, u, ratio]
+    formats: {crest: .4f, u: .4f, ratio: .4f}
+    rule: {name: all_lt, column: ratio, threshold: 0.8}
+
+  - id: P17e
+    statement: "A right start shortens the lag. `lag_front` (two peaks), `lag` (one peak), reference minus network position at $T$, `crest` / `E10-u`, paired by seed, threshold: all 6 $<0.6$"
+    data:
+      concat:
+        - {csv: p2.csv, derive: {lag_x: "lag_front"}}
+        - {csv: p1.csv, derive: {lag_x: "lag"}}
+      query: 'arm in ["crest", "u"]'
+      groupby: [case_id, seed]
+      agg:
+        lag_crest: [first, lag_x, 'arm == "crest"']
+        lag_u: [first, lag_x, 'arm == "u"']
+      post: {ratio: "lag_crest / lag_u"}
+    expect_rows: 6
+    show: [case_id, seed, lag_crest, lag_u, ratio]
+    formats: {lag_crest: .4f, lag_u: .4f, ratio: .4f}
+    rule: {name: all_lt, column: ratio, threshold: 0.6}
+
+  - id: P17f
+    statement: "The starting energy is right. `E0_rel`, all E11 runs (`E0_dev` = $|$`E0_rel`$-1|$), threshold: all 12 within 1% of 1 (control: about 2.3% low)"
+    data:
+      concat: [{csv: p2.csv}, {csv: p1.csv}]
+      query: 'arm in ["crest", "dense"]'
+      derive: {E0_dev: "abs(E0_rel - 1)"}
+    expect_rows: 12
+    show: [group, run_name, E0_rel, E0_dev]
+    formats: {E0_rel: .5f, E0_dev: .3e}
+    rule: {name: all_lt, column: E0_dev, threshold: 0.01}
+
+tables:
+  - title: "T11a (p2): loss terms of the exact field and the control networks on each IC layout"
+    data:
+      concat:
+        - {csv: t11a_p2_uniform.csv, assign: {layout: uniform}}
+        - {csv: t11a_p2_crest.csv, assign: {layout: crest}}
+        - {csv: t11a_p2_dense.csv, assign: {layout: dense}}
+    columns: [layout, group, run_name, ch_ic, ch_nonlocal, ch_bc, total, rel_l2_u]
+    formats: {ch_ic: .3e, ch_nonlocal: .3e, ch_bc: .3e, total: .3e, rel_l2_u: .4f}
+  - title: "T11a (p1h): loss terms of the exact field and the control networks on each IC layout"
+    data:
+      concat:
+        - {csv: t11a_p1h_uniform.csv, assign: {layout: uniform}}
+        - {csv: t11a_p1h_crest.csv, assign: {layout: crest}}
+        - {csv: t11a_p1h_dense.csv, assign: {layout: dense}}
+    columns: [layout, group, run_name, ch_ic, ch_nonlocal, ch_bc, total, rel_l2_u]
+    formats: {ch_ic: .3e, ch_nonlocal: .3e, ch_bc: .3e, total: .3e, rel_l2_u: .4f}
+  - title: "two peaks (each on its own case, 401 times): accuracy, losses, starting heights, IC at the crests, lag at T; nl_total = ch_nonlocal + ch_ic + ch_bc"
+    data: {csv: p2.csv, derive: {nl_total: "ch_nonlocal + ch_ic + ch_bc"}}
+    columns: [group, run_name, rel_l2_u, h1_rel_max, ch_pde, ch_ic, ch_bc, ch_nonlocal, nl_total, total,
+              h0_front, h0_rear, u0hat_c1, u0err_c1, u0hat_c2, u0err_c2, q1_T, q2_T, lag_front, lag_rear,
+              n_missing, n_times, peak_pos_T, wall_s]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e, ch_nonlocal: .3e, nl_total: .3e,
+              total: .3e, h0_front: .5f, h0_rear: .5f, u0hat_c1: .5f, u0err_c1: .3e, u0hat_c2: .5f, u0err_c2: .3e,
+              q1_T: .4f, q2_T: .4f, lag_front: .4f, lag_rear: .4f, peak_pos_T: .4f, wall_s: .0f}
+  - title: "two peaks: time-resolved measures (error at chosen times, nonlocal residual at 401 times vs training times, energy)"
+    data: {csv: p2.csv}
+    columns: [group, run_name, err_t1, err_t2, err_t4, err_t6, err_t8, R2_dense, R2_train, R2_ratio,
+              E0_rel, E_drift, M_drift, E_rate_all, E_rate_pre, E_rate_coll, E_rate_post]
+    formats: {err_t1: .4f, err_t2: .4f, err_t4: .4f, err_t6: .4f, err_t8: .4f, R2_dense: .3e, R2_train: .3e,
+              R2_ratio: .4f, E0_rel: .4f, E_drift: .4f, M_drift: .4f, E_rate_all: .4f, E_rate_pre: .4f,
+              E_rate_coll: .4f, E_rate_post: .4f}
+  - title: "one peak, p = 2, T = 5 (401 times): accuracy, losses, starting height, IC at the crest, lag at T; nl_total = ch_nonlocal + ch_ic + ch_bc"
+    data: {csv: p1.csv, derive: {nl_total: "ch_nonlocal + ch_ic + ch_bc"}}
+    columns: [group, run_name, rel_l2_u, h1_rel_max, ch_pde, ch_ic, ch_bc, ch_nonlocal, nl_total, total,
+              h_0, u0hat_c1, u0err_c1, q_T, lag, peak_pos_T, wall_s]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e, ch_nonlocal: .3e, nl_total: .3e,
+              total: .3e, h_0: .5f, u0hat_c1: .5f, u0err_c1: .3e, q_T: .4f, lag: .4f, peak_pos_T: .4f, wall_s: .0f}
+  - title: "one peak: time-resolved measures"
+    data: {csv: p1.csv}
+    columns: [group, run_name, err_t1, err_t2, err_t3, err_t4, err_t5, R2_dense, R2_train, R2_ratio,
+              E0_rel, E_drift, M_drift, E_rate_all]
+    formats: {err_t1: .4f, err_t2: .4f, err_t3: .4f, err_t4: .4f, err_t5: .4f, R2_dense: .3e, R2_train: .3e,
+              R2_ratio: .4f, E0_rel: .4f, E_drift: .4f, M_drift: .4f, E_rate_all: .4f}
+  - title: "wall_s per arm (mean, min, max over seeds)"
+    data:
+      csv: train.csv
+      groupby: group
+      agg:
+        wall_mean: [mean, wall_s]
+        wall_min: [min, wall_s]
+        wall_max: [max, wall_s]
+        n: [count, wall_s]
+    columns: [group, n, wall_mean, wall_min, wall_max]
+    formats: {wall_mean: .0f, wall_min: .0f, wall_max: .0f}
+  - title: "rel L2 at the start (init_eval) and end (end_eval) of training"
+    data: {csv: train_rel.csv}
+    columns: [group, run_name, start_rel_l2_u, end_rel_l2_u]
+    formats: {start_rel_l2_u: .4f, end_rel_l2_u: .4f}
+
+plots:
+  - out: p2_error_vs_time.png
+    data: {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: err_t
+    panels: group
+    group: run_name
+  - out: p2_energy.png
+    data: {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: p2_residual_vs_time.png
+    data: {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: R2_t
+    panels: group
+    group: run_name
+    logy: true
+  - out: p2_heights.png
+    data: {csv: p2_curves.csv, merge: {csv: p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [h1, h2]
+    panels: group
+    group: run_name
+    ref: {h1: h1_ref, h2: h2_ref}
+  - out: p1_error_vs_time.png
+    data: {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: err_t
+    panels: group
+    group: run_name
+  - out: p1_energy.png
+    data: {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: p1_residual_vs_time.png
+    data: {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: R2_t
+    panels: group
+    group: run_name
+    logy: true
+  - out: p1_heights.png
+    data: {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: h_hat
+    panels: group
+    group: run_name
+    ref: {h_hat: h_ref}
+  - out: train_curves.png
+    data: {csv: train_curves.csv, merge: {csv: train.csv, by: run_name, columns: [group]}}
+    x: step
+    y: total
+    panels: group
+    group: run_name
+    logy: true
+  - out: train_rel_l2_vs_step.png
+    data: {csv: train_rel_curves.csv, merge: {csv: train_rel.csv, by: run_name, columns: [group]}}
+    x: step
+    y: rel_l2_u
+    panels: group
+    group: run_name
+    logy: true
