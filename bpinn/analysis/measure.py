@@ -20,7 +20,8 @@ order of `measures`. Time series go to a second, long-format table: run_name, th
 per-time columns (trajectories, conservation) or `step` with the training-curve columns.
 
 Each measurement runs on the run's own case config (case="own", default) or on a named case
-config; "T" as a time means the case's t_max. Times are a uniform grid of n_t points on [0, T].
+config, with the step's case_overrides (key=value) applied to a named case; "T" as a time means
+the case's t_max. Times are a uniform grid of n_t points on [0, T].
 """
 
 import fnmatch
@@ -57,11 +58,10 @@ MEASURES = Registry("measure")
 class RunContext:
     """One run under measurement: its meta, case config, time grid; network and batch on demand."""
 
-    def __init__(self, run, case, device, n_t):
+    def __init__(self, run, case, device, n_t, case_overrides=()):
         self.run, self.device = Path(run), device
         self.meta = load_meta(run)
-        self.cfg = load_config(run).case if case == "own" else \
-            OmegaConf.load(REPO / "configs" / "case" / f"{case}.yaml")
+        self.cfg = load_config(run).case if case == "own" else case_config(case, case_overrides)
         self.T = float(self.cfg.t_max) if "t_max" in self.cfg else None
         self.t = np.linspace(0.0, self.T, n_t) if self.T is not None else None
         self.long = {}           # per-time columns over self.t
@@ -702,15 +702,39 @@ def tip_width(ctx, side=0.3, n=1201, t0=0.0, column="eps"):
     return {"eps_mean": float(tall[window].mean()) if window.any() else np.nan, "eps_n": int(window.sum())}
 
 
+def _stage_rows(m, stage):
+    if stage is None:
+        return m
+    return m[m["stage"] == stage] if "stage" in m else m.iloc[0:0]
+
+
 @MEASURES.register("training_curves")
-def training_curves(ctx, columns, dropna=None):
+def training_curves(ctx, columns, dropna=None, stage=None):
     """Rows of metrics.csv (step and the given columns) into the long table; rows where `dropna`
-    is empty are left out."""
-    m = load_metrics(ctx.run)
+    is empty are left out, and with `stage` (e.g. lbfgs) only that stage's rows are kept."""
+    m = _stage_rows(load_metrics(ctx.run), stage)
     if dropna is not None:
         m = m.dropna(subset=[dropna]) if dropna in m else m.iloc[0:0]
     ctx.long_tables.append(m.reindex(columns=["step", *columns]).reset_index(drop=True))
     return {}
+
+
+CURVE_STATS = ("first", "last", "min", "max", "mean")
+
+
+@MEASURES.register("curve_stats")
+def curve_stats(ctx, column, stats, stage=None):
+    """Scalars of one metrics.csv column over the rows where it is set (optionally one `stage`):
+    stats {out_column: first|last|min|max|mean}; first / last in step order. NaN if no row has it."""
+    for fn in stats.values():
+        if fn not in CURVE_STATS:
+            raise ValueError(f"curve_stats: {fn!r} not in {CURVE_STATS}")
+    m = _stage_rows(load_metrics(ctx.run), stage)
+    v = m.sort_values("step")[column].dropna().to_numpy(dtype=float) if column in m else np.array([])
+    if v.size == 0:
+        return {out: np.nan for out in stats}
+    f = {"first": v[0], "last": v[-1], "min": v.min(), "max": v.max(), "mean": v.mean()}
+    return {out: float(f[fn]) for out, fn in stats.items()}
 
 
 def _matches(cfg, where):
@@ -756,7 +780,8 @@ def measure_context(ctx, measures):
     return row
 
 
-def measure(select, measures, n_t=201, case="own", device="cpu", sort_by=None, root=RUNS_ROOT):
+def measure(select, measures, n_t=201, case="own", device="cpu", sort_by=None, root=RUNS_ROOT,
+            case_overrides=()):
     """(rows, long) DataFrames, see the module docstring."""
     torch.set_default_dtype(torch.float64)
     runs = select_runs(select, root)
@@ -772,7 +797,7 @@ def measure(select, measures, n_t=201, case="own", device="cpu", sort_by=None, r
             ctx = reference_context(case_config(ref_case, run["case_overrides"]), device, n_t)
             folder = ""
         else:
-            ctx = RunContext(run, case, device, n_t)
+            ctx = RunContext(run, case, device, n_t, case_overrides)
             folder = repo_relative(run)
         row = {"group": extra.get("group")} if has_group else {}
         row |= {k: v for k, v in extra.items() if k != "group"}

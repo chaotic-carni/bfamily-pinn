@@ -155,3 +155,44 @@ def test_measure_selection_rows_and_columns(float64, tmp_path):
     rows, _ = measure(select[::-1], [{"name": "u_at", "x": [0, 5]}], sort_by="run_name", root=tmp_path)
     assert list(rows.run_name) == ["a s1", "b s0"]
     assert {"u_0_T", "u_5_T"} <= set(rows.columns)
+
+
+def test_curve_stats_and_stage_filter(float64, tmp_path):
+    run = fake_run(tmp_path, "fam", "c s0", "peakon1_field", 0, "2026-01-01_00-00-00_c")
+    rows = [{"step": 0, "stage": "adam", "total": 9.0, "rel_l2_u": 0.9},
+            {"step": 5, "stage": "adam", "total": 8.0},
+            {"step": 10, "stage": "lbfgs", "total": 3.0, "rel_l2_u": 0.2},
+            {"step": 20, "stage": "lbfgs", "total": 2.0, "rel_l2_u": 0.4},
+            {"step": 30, "stage": "lbfgs", "total": 1.0, "rel_l2_u": 0.3}]
+    import pandas as pd
+    pd.DataFrame(rows).to_csv(run / "metrics.csv", index=False)
+    rows, long = measure([{"family": "fam", "run_names": ["c s0"]}], [
+        {"name": "curve_stats", "column": "rel_l2_u", "stage": "lbfgs",
+         "stats": {"r_first": "first", "r_end": "last", "r_max": "max", "r_min": "min", "r_mean": "mean"}},
+        {"name": "curve_stats", "column": "rel_l2_u", "stats": {"r_all_max": "max", "r_all_first": "first"}},
+        {"name": "curve_stats", "column": "total", "stage": "lbfgs", "stats": {"loss_end": "last"}},
+        {"name": "curve_stats", "column": "nope", "stats": {"none": "last"}},
+        {"name": "training_curves", "columns": ["rel_l2_u"], "dropna": "rel_l2_u", "stage": "lbfgs"}],
+        root=tmp_path)
+    r = rows.iloc[0]
+    assert (r.r_first, r.r_end, r.r_max, r.r_min) == (0.2, 0.3, 0.4, 0.2)
+    assert abs(r.r_mean - 0.3) < 1e-12
+    assert (r.r_all_max, r.r_all_first) == (0.9, 0.9)
+    assert r.loss_end == 1.0 and np.isnan(r.none)
+    assert long.step.tolist() == [10, 20, 30]
+    with pytest.raises(ValueError):
+        measure([{"family": "fam", "run_names": ["c s0"]}],
+                [{"name": "curve_stats", "column": "total", "stats": {"x": "median"}}], root=tmp_path)
+
+
+def test_named_case_with_case_overrides(float64, tmp_path):
+    fake_run(tmp_path, "fam", "d s0", "peakon1_field", 0, "2026-01-01_00-00-00_d")
+    sel = [{"family": "fam", "run_names": ["d s0"]}]
+    ms = [{"name": "u_at", "x": [0.0], "t": "T"}]
+    plain, _ = measure(sel, ms, n_t=5, case="peakon1_field", root=tmp_path)
+    over, _ = measure(sel, ms, n_t=5, case="peakon1_field", case_overrides=["t_max=2.0"], root=tmp_path)
+    from bpinn.analysis.measure import RunContext
+    run = tmp_path / "fam" / "2026-01-01_00-00-00_d"
+    assert RunContext(run, "peakon1_field", "cpu", 5, ["t_max=2.0"]).T == 2.0
+    assert RunContext(run, "peakon1_field", "cpu", 5).T == float(OmegaConf.load(REPO / "configs/case/peakon1_field.yaml").t_max)
+    assert plain.u_0_T.iloc[0] != over.u_0_T.iloc[0]

@@ -1,0 +1,245 @@
+# E13: loss or path? L-BFGS-only training started next to the truth. Plan and thresholds: PLAN.md.
+# Run: python -m bpinn.sweep experiments/E13_loss_or_path/spec.yaml --jobs 1
+name: E13
+title: E13 results
+# the E12 control settings (read from E12-u-p2 s0's config.yaml); optim, precision and loss per run
+common: [family=failure_study, model=field_mlp, dtype=float64, device=cuda, eval_every=10,
+         case=peakon2_field_nl_dense_iccrest, ++case.nl_chunk=120000, device_mem_fraction=0.85, ckpt_every=250]
+
+steps:
+  # order: anchor s0, W1 s0, W2 s0, then seed 1, then seed 2 (W2 starts from its anchor)
+  - {type: run, matrix: {k: [0]}, run_name: "E13-anchor s{k}",
+     overrides: ["seed={k}", loss=ch_nonlocal_data, ++case.n_data=2000, optim=peakon_fast2, precision=mixed]}
+  - {type: run, matrix: {k: [0]}, run_name: "E13-W1 s{k}", init_from: {run_name: "E03-T6-soft s{k}"},
+     overrides: ["seed={k}", loss=ch_nonlocal, optim=peakon_lbfgs, precision=float64]}
+  - {type: run, matrix: {k: [0]}, run_name: "E13-W2 s{k}", init_from: {run_name: "E13-anchor s{k}"},
+     overrides: ["seed={k}", loss=ch_nonlocal, optim=peakon_lbfgs, precision=float64]}
+  - {type: run, matrix: {k: [1]}, run_name: "E13-anchor s{k}",
+     overrides: ["seed={k}", loss=ch_nonlocal_data, ++case.n_data=2000, optim=peakon_fast2, precision=mixed]}
+  - {type: run, matrix: {k: [1]}, run_name: "E13-W1 s{k}", init_from: {run_name: "E03-T6-soft s{k}"},
+     overrides: ["seed={k}", loss=ch_nonlocal, optim=peakon_lbfgs, precision=float64]}
+  - {type: run, matrix: {k: [1]}, run_name: "E13-W2 s{k}", init_from: {run_name: "E13-anchor s{k}"},
+     overrides: ["seed={k}", loss=ch_nonlocal, optim=peakon_lbfgs, precision=float64]}
+  - {type: run, matrix: {k: [2]}, run_name: "E13-anchor s{k}",
+     overrides: ["seed={k}", loss=ch_nonlocal_data, ++case.n_data=2000, optim=peakon_fast2, precision=mixed]}
+  - {type: run, matrix: {k: [2]}, run_name: "E13-W1 s{k}", init_from: {run_name: "E03-T6-soft s{k}"},
+     overrides: ["seed={k}", loss=ch_nonlocal, optim=peakon_lbfgs, precision=float64]}
+  - {type: run, matrix: {k: [2]}, run_name: "E13-W2 s{k}", init_from: {run_name: "E13-anchor s{k}"},
+     overrides: ["seed={k}", loss=ch_nonlocal, optim=peakon_lbfgs, precision=float64]}
+
+  # E13 runs and the E12 control, each on its own case (all peakon2_field_nl_dense_iccrest; the
+  # anchors' also hold the n_data points, unused by these measures), 401 times
+  - type: measure
+    name: e13
+    out: e13.csv
+    long_out: e13_curves.csv
+    n_t: 401
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E13-anchor, family: failure_study,
+         run_names: ["E13-anchor s{k}"], columns: {arm: anchor, seed: "{k}"}}
+      - {matrix: {k: [0, 1, 2]}, group: E13-W1, family: failure_study,
+         run_names: ["E13-W1 s{k}"], columns: {arm: W1, seed: "{k}"}}
+      - {matrix: {k: [0, 1, 2]}, group: E13-W2, family: failure_study,
+         run_names: ["E13-W2 s{k}"], columns: {arm: W2, seed: "{k}"}}
+      - {matrix: {k: [0, 1, 2]}, group: E12-u-p2, family: failure_study,
+         run_names: ["E12-u-p2 s{k}"], columns: {arm: control, seed: "{k}"}}
+    measures: &p2_measures
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field, total: true}
+      - {name: loss_terms, terms: [ch_nonlocal]}
+      - {name: peaks_trajectory, n_peaks: 2, min_height: 0.05, long: {q: "q{i}", h: "h{i}"}}
+      - {name: reference_trajectory, long: {q: "q{i}_ref", h: "h{i}_ref"}}
+      - {name: height_at, t: 0, columns: [h0_front, h0_rear]}
+      - {name: position_at, t: T, columns: [q1_T, q2_T]}
+      - {name: position_error_at, t: T, signed: true, columns: [lag_rear, lag_front]}
+      - {name: n_missing, t0: 1, t1: 7, times_column: n_times}
+      - name: peak_position
+      - name: ic_at_crests
+      - {name: conservation, long: true}
+      - {name: drift_rate, quantity: E, windows: {E_rate_all: [0.5, 8], E_rate_coll: [2.5, 4],
+                                                  E_rate_pre: [0.5, 2.5], E_rate_post: [4, 8]}}
+      - {name: error_vs_time, at: [1, 2, 4, 6, 8]}
+      - {name: nonlocal_residual_vs_time, n_t: 401}
+      - name: right_end
+      - {name: crest_sharpness, delta: 0.05, t0: 0.5}
+      - {name: energy_budget, n_t: 161, nx: 4801, deltas: [0.1, 0.2, 0.5], min_height: 0.05}
+      # the path during L-BFGS (metrics.csv rows of the lbfgs stage, every eval_every steps)
+      - {name: curve_stats, column: rel_l2_u, stage: lbfgs, stats: {rel_l2_path_last: last, rel_l2_max: max}}
+      - {name: curve_stats, column: ch_nonlocal, stage: lbfgs, stats: {loss_end: last, loss_path_first: first}}
+      - {name: meta, keys: {rel_l2_start: init_eval.rel_l2_u, rel_l2_at_end: final.rel_l2_u, wall_s: wall_s,
+                            lbfgs_function_evals: lbfgs_function_evals, stopped_early_at: stopped_early_at,
+                            switched_to_float64_at: switched_to_float64_at}}
+
+  # the W1 starting networks, measured on the E12 control case (their own case has no nonlocal term)
+  - type: measure
+    name: starts
+    out: starts.csv
+    long_out: starts_curves.csv
+    n_t: 401
+    case: peakon2_field_nl_dense_iccrest
+    case_overrides: [nl_chunk=120000]
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E03-T6-soft, family: failure_study,
+         run_names: ["E03-T6-soft s{k}"], columns: {arm: W1-start, seed: "{k}"}}
+    measures: *p2_measures
+
+  # the path: rel L2 and ch_nonlocal against the step, L-BFGS stage only
+  - type: measure
+    name: path
+    out: path.csv
+    long_out: path_curves.csv
+    select: &all_select
+      - {matrix: {k: [0, 1, 2]}, group: E13-anchor, family: failure_study, run_names: ["E13-anchor s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E13-W1, family: failure_study, run_names: ["E13-W1 s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E13-W2, family: failure_study, run_names: ["E13-W2 s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E12-u-p2, family: failure_study, run_names: ["E12-u-p2 s{k}"]}
+    measures:
+      - {name: meta, keys: {wall_s: wall_s}}
+      - {name: training_curves, columns: [stage, rel_l2_u, ch_nonlocal, total], dropna: rel_l2_u, stage: lbfgs}
+
+  # whole training curves (all stages)
+  - type: measure
+    name: train
+    out: train.csv
+    long_out: train_curves.csv
+    select: *all_select
+    measures:
+      - {name: meta, keys: {wall_s: wall_s}}
+      - {name: training_curves, columns: [stage, total, rel_l2_u]}
+
+  - type: check
+    name: summary
+
+predictions:
+  - id: P20a
+    statement: "The anchored fit starts near the truth. `E13-anchor` rel $L^2$, threshold: all 3 $<0.03$"
+    data: {csv: e13.csv, query: 'group == "E13-anchor"'}
+    expect_rows: 3
+    show: [group, run_name, rel_l2_u, rel_l2_at_end, ch_nonlocal]
+    formats: {rel_l2_u: .4f, rel_l2_at_end: .4f, ch_nonlocal: .3e}
+    rule: {name: all_lt, column: rel_l2_u, threshold: 0.03}
+
+  - id: P20b
+    statement: "Without data, L-BFGS lowers the loss below fresh training's. `E13-W2` `ch_nonlocal` at the end vs `E12-u-p2`, threshold: all 3 below the control's minimum"
+    data: {csv: e13.csv, query: 'group in ["E13-W2", "E12-u-p2"]'}
+    expect_rows: 6
+    show: [group, run_name, ch_nonlocal, loss_end]
+    formats: {ch_nonlocal: .4e, loss_end: .4e}
+    rule: {name: all_lt, column: ch_nonlocal, where: 'group == "E13-W2"',
+           threshold: {agg: min, column: ch_nonlocal, where: 'group == "E12-u-p2"'}}
+
+  - id: P20c
+    statement: "...and stays near the truth (path, not loss). `E13-W2` final rel $L^2$, threshold: all 3 $<0.05$"
+    data: {csv: e13.csv, query: 'group == "E13-W2"'}
+    expect_rows: 3
+    show: [group, run_name, rel_l2_start, rel_l2_u, rel_l2_max]
+    formats: {rel_l2_start: .4f, rel_l2_u: .4f, rel_l2_max: .4f}
+    rule: {name: all_lt, column: rel_l2_u, threshold: 0.05}
+
+  - id: P20d
+    statement: "The data-fit start drifts more than the anchored start. Final rel $L^2$, W1 vs W2, paired by seed, threshold: W1 $>$ W2 in all 3 (`diff` = W1 $-$ W2 $>0$)"
+    data:
+      csv: e13.csv
+      groupby: seed
+      agg:
+        W1: [first, rel_l2_u, 'group == "E13-W1"']
+        W2: [first, rel_l2_u, 'group == "E13-W2"']
+      post: {diff: "W1 - W2"}
+    expect_rows: 3
+    show: [seed, W1, W2, diff]
+    formats: {W1: .4f, W2: .4f, diff: .4f}
+    rule: {name: all_gt, column: diff, threshold: 0}
+
+tables:
+  - title: "two peaks (each on its own case, 401 times; E03-T6-soft on the E12 control case): accuracy, losses, starting heights, IC at the crests, lag at T, crest sharpness; nl_total = ch_nonlocal + ch_ic + ch_bc"
+    data: {concat: [{csv: starts.csv}, {csv: e13.csv}], derive: {nl_total: "ch_nonlocal + ch_ic + ch_bc"}}
+    columns: [group, run_name, rel_l2_u, h1_rel_max, ch_pde, ch_ic, ch_bc, ch_nonlocal, nl_total, total,
+              h0_front, h0_rear, u0err_c1, u0err_c2, q1_T, q2_T, lag_front, lag_rear, n_missing, n_times,
+              right_end, jump_ratio_mean, wall_s]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e, ch_nonlocal: .3e, nl_total: .3e,
+              total: .3e, h0_front: .5f, h0_rear: .5f, u0err_c1: .3e, u0err_c2: .3e, q1_T: .4f, q2_T: .4f,
+              lag_front: .4f, lag_rear: .4f, right_end: .3e, jump_ratio_mean: .4f, wall_s: .0f}
+  - title: "the path during L-BFGS: rel L2 at the start (init_eval), along the path (metrics.csv, every eval_every steps of the lbfgs stage) and at the end (final), ch_nonlocal at the first / last path row and post hoc at the end"
+    data: {concat: [{csv: starts.csv}, {csv: e13.csv}]}
+    columns: [group, run_name, rel_l2_start, rel_l2_max, rel_l2_path_last, rel_l2_at_end, loss_path_first, loss_end,
+              ch_nonlocal, lbfgs_function_evals, stopped_early_at, switched_to_float64_at]
+    formats: {rel_l2_start: .4f, rel_l2_max: .4f, rel_l2_path_last: .4f, rel_l2_at_end: .4f,
+              loss_path_first: .3e, loss_end: .3e, ch_nonlocal: .3e}
+  - title: "time-resolved measures (error at chosen times, nonlocal residual at 401 times vs training times, energy)"
+    data: {concat: [{csv: starts.csv}, {csv: e13.csv}]}
+    columns: [group, run_name, err_t1, err_t2, err_t4, err_t6, err_t8, R2_dense, R2_train, R2_ratio,
+              E0_rel, E_drift, M_drift, E_rate_all, E_rate_pre, E_rate_coll, E_rate_post]
+    formats: {err_t1: .4f, err_t2: .4f, err_t4: .4f, err_t6: .4f, err_t8: .4f, R2_dense: .3e, R2_train: .3e,
+              R2_ratio: .4f, E0_rel: .4f, E_drift: .4f, M_drift: .4f, E_rate_all: .4f, E_rate_pre: .4f,
+              E_rate_coll: .4f, E_rate_post: .4f}
+  - title: "energy budget (D1 scalars; 161 times, nx 4801)"
+    data: {concat: [{csv: starts.csv}, {csv: e13.csv}]}
+    columns: [group, run_name, budget_err, dEdt_corr, dE_rel, dM_rel, leak_share_d0.1, leak_share_d0.2, leak_share_d0.5,
+              loss_share_d0.1, loss_share_d0.2, loss_share_d0.5, strip_frac_d0.1, strip_frac_d0.2, strip_frac_d0.5]
+    formats: {budget_err: .3e, dEdt_corr: .4f, dE_rel: .4f, dM_rel: .4f, leak_share_d0.1: .4f, leak_share_d0.2: .4f,
+              leak_share_d0.5: .4f, loss_share_d0.1: .4f, loss_share_d0.2: .4f, loss_share_d0.5: .4f,
+              strip_frac_d0.1: .4f, strip_frac_d0.2: .4f, strip_frac_d0.5: .4f}
+  - title: "wall_s per group (mean, min, max over seeds)"
+    data:
+      csv: train.csv
+      groupby: group
+      agg:
+        wall_mean: [mean, wall_s]
+        wall_min: [min, wall_s]
+        wall_max: [max, wall_s]
+        n: [count, wall_s]
+    columns: [group, n, wall_mean, wall_min, wall_max]
+    formats: {wall_mean: .0f, wall_min: .0f, wall_max: .0f}
+
+plots:
+  - out: path_rel_l2.png
+    data: {csv: path_curves.csv, merge: {csv: path.csv, by: run_name, columns: [group]}}
+    x: step
+    y: rel_l2_u
+    panels: group
+    group: run_name
+    logy: true
+  - out: path_ch_nonlocal.png
+    data: {csv: path_curves.csv, merge: {csv: path.csv, by: run_name, columns: [group]}}
+    x: step
+    y: ch_nonlocal
+    panels: group
+    group: run_name
+    logy: true
+  - out: train_curves.png
+    data: {csv: train_curves.csv, merge: {csv: train.csv, by: run_name, columns: [group]}}
+    x: step
+    y: total
+    panels: group
+    group: run_name
+    logy: true
+  - out: error_vs_time.png
+    data: {concat: [{csv: starts_curves.csv, merge: {csv: starts.csv, by: run_name, columns: [group]}},
+                    {csv: e13_curves.csv, merge: {csv: e13.csv, by: run_name, columns: [group]}}]}
+    x: t
+    y: err_t
+    panels: group
+    group: run_name
+  - out: energy.png
+    data: {concat: [{csv: starts_curves.csv, merge: {csv: starts.csv, by: run_name, columns: [group]}},
+                    {csv: e13_curves.csv, merge: {csv: e13.csv, by: run_name, columns: [group]}}]}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: heights.png
+    data: {concat: [{csv: starts_curves.csv, merge: {csv: starts.csv, by: run_name, columns: [group]}},
+                    {csv: e13_curves.csv, merge: {csv: e13.csv, by: run_name, columns: [group]}}]}
+    x: t
+    y: [h1, h2]
+    panels: group
+    group: run_name
+    ref: {h1: h1_ref, h2: h2_ref}
+  - out: energy_budget.png
+    data: {concat: [{csv: starts_curves.csv, merge: {csv: starts.csv, by: run_name, columns: [group]}},
+                    {csv: e13_curves.csv, merge: {csv: e13.csv, by: run_name, columns: [group]}}],
+           query: 'dEdt_meas == dEdt_meas'}
+    x: t
+    y: [dEdt_meas, dEdt_pred]
+    panels: group
+    group: run_name
