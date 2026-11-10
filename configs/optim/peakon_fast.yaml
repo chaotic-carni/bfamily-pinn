@@ -1,0 +1,17 @@
+# peakon.yaml with the L-BFGS options of R05 variant L4 (experiments/R05_lbfgs/results/RESULTS.md).
+# nl_chunk: R05 step 3a chose ++case.nl_chunk=120000 for the dense nonlocal cases on the 6 GB GPU.
+# Use together with dtype=float64.
+stages:
+- name: adam
+  iters: 5000
+  lr: 0.001
+- name: lbfgs
+  iters: 200
+  max_iter: 20
+  tolerance_change: 1.0e-15
+  tolerance_grad: 1.0e-12
+  line_search_fn: strong_wolfe
+  history_size: 50
+  stall_window: 10
+  stall_rtol: 0.0001
+  eval_dtype: float32

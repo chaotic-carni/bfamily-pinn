@@ -52,7 +52,7 @@ bfamily-pinn/
 │   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (fit by data), *_field_nl[_hard] (nonlocal grid), peakon2sep / peakon1p2 / peakon1T8 _field_nl (other peakon data), peakon2 / peakon1p2 _field_nl_dense (uniform nonlocal times) and _field_nl_ut (u_t representation), peakon2 / peakon1p2 _field_nl_dense_iccrest (IC points at the crests) and _field_nl_dense_icdense (4000 IC points), toy_sin
 │   ├── model/                    mlp, field_mlp, ode_pinn
 │   ├── loss/                     toy, peakon_ode, peakon_ode_H, ch_field, ch_field_hard, ch_nonlocal, ch_nonlocal_hard, ch_nonlocal_ic10 (IC weight 10), field_data
-│   └── optim/                    adam, lbfgs, adam_lbfgs, peakon, peakon_long (3x the peakon iterations), peakon_adam / peakon_lbfgs (the two peakon stages alone, for stage-only training)
+│   └── optim/                    adam, lbfgs, adam_lbfgs, peakon, peakon_long (3x the peakon iterations), peakon_adam / peakon_lbfgs (the two peakon stages alone, for stage-only training), peakon_fast (peakon with the L-BFGS options chosen by R05, variant L4)
 ├── experiments/                  one folder per experiment, data only (section 13)
 │   ├── E01_ch_peakon/            failure study of the field PINN on the CH peakon
 │   │   ├── PLAN.md               the brief's context, tests and pre-stated predictions
@@ -689,6 +689,9 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 ---
 
 ## Changelog
+
+**2026-11-10: R05: peakon_fast optimiser config**
+- `configs/optim/peakon_fast.yaml`: `peakon.yaml` with the L-BFGS keys of R05 variant L4 (`experiments/R05_lbfgs/results/RESULTS.md`); comment notes `nl_chunk` 120000.
 
 **2026-11-09: R05: spec and plan**
 - `experiments/R05_lbfgs/`: `PLAN.md`, `spec.yaml` (Adam-only runs, 12 L-BFGS variants with `init_from`, measurements, curves against `time_s`) and `bench.py` (step 3 throughput runs through `python -m bpinn.run`; section 4 decision appended to `RESULTS.md`, optional `configs/optim/peakon_fast.yaml`).
