@@ -1,0 +1,75 @@
+2026/11/10 09:21:16 INFO mlflow.agent.hint: Load the `instrumenting-with-mlflow-tracing` skill at /home/pjparth/venvs/bpinn/lib/python3.12/site-packages/mlflow/assistant/skills/instrumenting-with-mlflow-tracing/SKILL.md before writing any tracing code; it ships with this MLflow install. Set MLFLOW_DISABLE_AGENT_HINT=1 to silence this.
+family:
+  name: sandbox
+case:
+  name: peakon_field
+  id: peakon2
+  n_peakons: 2
+  q0:
+  - 0.0
+  - 4.0
+  p0:
+  - 2.0
+  - 0.5
+  b: 2.0
+  period: null
+  t_max: 8.0
+  n_col: 256
+  n_eval: 201
+  n_x: 400
+  x_pad: 8.0
+  n_f: 3000
+  col_seed: 12345
+  n_ic: 400
+  n_bc: 100
+  n_h1: 4000
+  nl_nt: 401
+  nl_nx: 1201
+  nl_times: uniform
+  nl_chunk: 240000
+model:
+  name: mlp
+  in_dim: 2
+  out_dim: 1
+  width: 64
+  depth: 4
+  activation: tanh
+loss:
+  terms:
+  - name: ch_nonlocal
+    weight: 1.0
+  - name: ch_ic
+    weight: 1.0
+  - name: ch_bc
+    weight: 1.0
+optim:
+  stages:
+  - name: lbfgs
+    iters: 10
+    max_iter: 20
+    tolerance_change: 1.0e-15
+    tolerance_grad: 1.0e-12
+    line_search_fn: strong_wolfe
+    history_size: 50
+    stall_window: 0
+    stall_rtol: 0.0001
+    eval_dtype: null
+tracking:
+  mlflow: true
+  uri: sqlite:///mlflow.db
+seed: 0
+note: R05 step 3 throughput c240k
+run_name: R05-tp-c240k
+device: cuda
+dtype: float64
+log_every: 500
+init_from: /mnt/c/Users/pjpar/Documents/BOOKS/Thesis/code/bfamily-pinn/runs/failure_study/2026-11-09_21-53-41_mlp_peakon2_s0
+eval_every: 0
+precision: mixed
+ckpt_every: 0
+device_mem_fraction: 0.85
+
+run dir: /mnt/c/Users/pjpar/Documents/BOOKS/Thesis/code/bfamily-pinn/runs/sandbox/2026-11-10_09-21-17_mlp_peakon2_s0
+device: cuda
+{'step': 0, 'stage': 'lbfgs', 'time_s': 21.287340465991292, 'total': 0.00010861508129953189, 'ch_nonlocal': 8.254250865504979e-05, 'ch_ic': 2.5846495012460783e-05, 'ch_bc': 2.2607763202131612e-07}
+final: {'loss_total': 7.138805629080145e-05, 'loss_ch_nonlocal': 5.9231060842540454e-05, 'loss_ch_ic': 1.2027745742981167e-05, 'loss_ch_bc': 1.2924970527983802e-07, 'rel_l2_u': 0.4736406743170365, 'max_abs_u': 1.5829177256134495, 'h1_rel_final': 1.1298213770736218, 'h1_rel_max': 1.1298213770736218}

@@ -1,0 +1,13 @@
+group,config,variant,run_name,run,wall_s
+L0,A,L0,R05-L0-A,runs/failure_study/2026-11-09_22-16-14_mlp_peakon2_s0,3958.7737873590086
+L1,A,L1,R05-L1-A,runs/failure_study/2026-11-10_00-25-19_mlp_peakon2_s0,3962.4925705379865
+L2,A,L2,R05-L2-A,runs/failure_study/2026-11-10_04-42-06_mlp_peakon2_s0,3384.1972948089824
+L3,A,L3,R05-L3-A,runs/failure_study/2026-11-10_02-34-20_mlp_peakon2_s0,3380.887662587018
+L4,A,L4,R05-L4-A,runs/failure_study/2026-11-10_04-27-54_mlp_peakon2_s0,667.6584820610005
+L5,A,L5,R05-L5-A,runs/failure_study/2026-11-10_06-44-31_mlp_peakon2_s0,4941.056790164002
+L0,B,L0,R05-L0-B,runs/failure_study/2026-11-09_23-22-23_mlp_peakon1p2_s0,3765.45349674701
+L1,B,L1,R05-L1-B,runs/failure_study/2026-11-10_01-31-32_mlp_peakon1p2_s0,3756.667933218996
+L2,B,L2,R05-L2-B,runs/failure_study/2026-11-10_05-38-42_mlp_peakon1p2_s0,3926.986751880002
+L3,B,L3,R05-L3-B,runs/failure_study/2026-11-10_03-30-51_mlp_peakon1p2_s0,3412.1041211629927
+L4,B,L4,R05-L4-B,runs/failure_study/2026-11-10_04-39-13_mlp_peakon1p2_s0,163.4122019239876
+L5,B,L5,R05-L5-B,runs/failure_study/2026-11-10_08-07-11_mlp_peakon1p2_s0,4104.896553207014

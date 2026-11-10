@@ -1,0 +1,16 @@
+{
+ "chosen": "L4",
+ "passes": {
+  "L1": false,
+  "L2": false,
+  "L3": false,
+  "L4": true,
+  "L5": false
+ },
+ "nl_chunk": 120000,
+ "jobs2": false,
+ "v0": {
+  "A": 0.2001447325203332,
+  "B": 0.0639539128539453
+ }
+}
