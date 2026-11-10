@@ -1,0 +1,8 @@
+group,arm,case_id,run_name,run,jump_ratio_mean,jump_ratio_n,seed
+exact,exact,peakon1p2,reference,,0.951229490928676,361,
+E10-u-p1h,E10-u,peakon1p2,E10-u-p1h s0,runs/failure_study/2026-11-08_09-47-14_mlp_peakon1p2_s0,0.9516315771571134,361,0.0
+E10-u-p1h,E10-u,peakon1p2,E10-u-p1h s1,runs/failure_study/2026-11-08_18-12-14_mlp_peakon1p2_s1,0.9650336286620906,361,1.0
+E10-u-p1h,E10-u,peakon1p2,E10-u-p1h s2,runs/failure_study/2026-11-09_02-38-11_mlp_peakon1p2_s2,0.9472947316116811,361,2.0
+E11-crest-p1h,E11-crest,peakon1p2,E11-crest-p1h s0,runs/failure_study/2026-11-09_08-28-18_mlp_peakon1p2_s0,0.9503678578883865,361,0.0
+E11-crest-p1h,E11-crest,peakon1p2,E11-crest-p1h s1,runs/failure_study/2026-11-09_13-45-51_mlp_peakon1p2_s1,0.9624973757514198,361,1.0
+E11-crest-p1h,E11-crest,peakon1p2,E11-crest-p1h s2,runs/failure_study/2026-11-09_19-02-43_mlp_peakon1p2_s2,0.9350337083871023,361,2.0
