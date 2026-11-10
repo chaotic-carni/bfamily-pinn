@@ -24,6 +24,7 @@ config; "T" as a time means the case's t_max. Times are a uniform grid of n_t po
 """
 
 import fnmatch
+import functools
 from pathlib import Path
 
 import numpy as np
@@ -41,7 +42,7 @@ from bpinn.diagnostics.loss_compare import case_config, repo_relative, u_at_time
 from bpinn.diagnostics.loss_eval import as_field, loss_terms_of_field, peak_position
 from bpinn.diagnostics.trajectory import peak_trajectory, peaks_trajectory
 from bpinn.losses.ch_field import (ch_nonlocal_residual, grid_rep, model_field, nodes_per_time,
-                                   trapezoid_cumsum, ut_node_index, ut_rep)
+                                   nonlocal_weights, trapezoid_cumsum, ut_node_index, ut_rep)
 from bpinn.physics.norms import h1_norm_sq
 from bpinn.physics.peakons import u_from_peakons
 from bpinn.reference.rk_solver import solve_peakons
@@ -548,6 +549,157 @@ def crest_sharpness(ctx, delta=0.05, t0=0.5, column="jump"):
     window = (ctx.t >= ctx.time(t0) - 1e-9 * ctx.T) & ~np.isnan(ratio)
     return {"jump_ratio_mean": float(ratio[window].mean()) if window.any() else np.nan,
             "jump_ratio_n": int(window.sum())}
+
+
+def _u_derivs(ctx, x, times, extra=0):
+    """u, u_x, u_t, u_xx (autograd) of the run's field at x (m,) for each of times: (len(times), m)
+    float64 CPU arrays each, time-major in chunks of about EVAL_CHUNK points (`extra` network points
+    per time added to the count, e.g. node values)."""
+    u_fn, dtype, device = as_field(ctx.model, ctx.batch)
+    m = len(x)
+    step = max(1, EVAL_CHUNK // (m + extra))
+    xs = torch.as_tensor(np.asarray(x, dtype=float), dtype=dtype, device=device)
+    out = [[], [], [], []]
+    for i in range(0, len(times), step):
+        tc = torch.as_tensor(np.asarray(times[i:i + step], dtype=float), dtype=dtype, device=device)
+        xx = xs.repeat(len(tc)).reshape(-1, 1).clone().requires_grad_(True)
+        tt = tc.repeat_interleave(m).reshape(-1, 1).clone().requires_grad_(True)
+        u = u_fn(xx, tt)
+        u_x, u_t = torch.autograd.grad(u.sum(), (xx, tt), create_graph=True)
+        u_xx = torch.autograd.grad(u_x.sum(), xx)[0]
+        for lst, arr in zip(out, (u, u_x, u_t, u_xx)):
+            lst.append(arr.detach().double().cpu().numpy().reshape(len(tc), m))
+    return tuple(np.concatenate(lst) for lst in out)
+
+
+@functools.lru_cache(maxsize=2)
+def _weights(a, b, n):
+    return nonlocal_weights(a, b, n)
+
+
+def trapezoid_weights(x):
+    """Trapezoid weights of a uniform grid x (n,): $\\int g\\,dx\\approx\\sum_j w_jg_j$."""
+    w = np.full(len(x), (x[-1] - x[0]) / (len(x) - 1))
+    w[0] = w[-1] = 0.5 * w[1]
+    return w
+
+
+def strip_mask(x, q, delta):
+    r"""(len(q), len(x)) mask of $S_\delta=\{x:|x-q_i|<\delta$ for some tracked crest $q_i\}$ at each
+    time; q (n_t, n_crests) with NaN for missing crests (not in the strip)."""
+    q = np.asarray(q, dtype=float)
+    with np.errstate(invalid="ignore"):
+        return (np.abs(np.asarray(x)[None, None, :] - q[:, :, None]) < delta).any(axis=1)
+
+
+def strip_share(g, mask, wq):
+    r"""Share $\int_{S}g\,dx/\int g\,dx$ at each time: g, mask (n_t, n), wq trapezoid weights (n,);
+    NaN where $\int g\,dx=0$."""
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return ((g * mask) @ wq) / (g @ wq)
+
+
+def _exact_p_left_to_right(ctx):
+    """Exact p_i(t) at the grid times (RK reference), crests left to right."""
+    ref = solve_peakons(list(ctx.cfg.q0), list(ctx.cfg.p0), ctx.t, b=float(ctx.cfg.b))
+    return np.take_along_axis(ref.p, np.argsort(ref.q, axis=1), axis=1)
+
+
+@MEASURES.register("energy_budget")
+def energy_budget(ctx, n_t=161, nx=4801, deltas=(0.1, 0.2, 0.5), min_height=0.05, n=40001, t0=0.25, t1=None):
+    r"""Energy and mass budget of the field at n_t uniform times in [0, T] on the uniform grid of nx
+    points over the training domain: $E=\int(u^2+u_x^2)dx$, $M=\int u\,dx$ (trapezoid; u, u_x, u_t,
+    u_xx by autograd), dEdt_meas, dMdt_meas = their differences in t (np.gradient: central inside,
+    one-sided at 0 and T), and with $R=u_t+uu_x+P_x$ ($P_x$ by the product integration of ch_nonlocal,
+    nonlocal_weights, on this grid) and $m=u-u_{xx}$: dEdt_pred $=2\int mR\,dx$, dMdt_pred $=\int R\,dx$.
+    Strips $S_\delta$ around the crests tracked by peaks_trajectory (as many crests as the case's q0,
+    min_height) at these times: leak_share_d{δ} (share of $2\int mR$ from $S_\delta$),
+    loss_share_d{δ} (share of $\int R^2$), strip_frac_d{δ} (width of $S_\delta$ / domain length).
+    Long columns at these times (a separate long table with its own t unless n_t equals the grid):
+    E_b, M_b, the four rates, and the shares. Scalars: budget_err
+    $=|\int_{t_0}^{t_1}(\mathrm{dEdt\_meas}-\mathrm{dEdt\_pred})dt|/|E(t_1)-E(t_0)|$ (t1 default T - 0.25;
+    trapezoid in t), dEdt_corr (Pearson correlation of meas and pred over the times in $[t_0,t_1]$),
+    dE_rel $=|E(T)-E(0)|/E(0)$, dM_rel $=|M(T)-M(0)|/|M(0)|$, and the time means (all n_t times, NaN
+    left out) of each share and strip fraction under the same names as the long columns."""
+    a, b = ctx.domain
+    a, b = float(a), float(b)
+    times = np.linspace(0.0, ctx.T, n_t)
+    x = np.linspace(a, b, nx)
+    extra = nodes_per_time(ctx.batch) if ctx.batch is not None else 0
+    u, u_x, u_t, u_xx = _u_derivs(ctx, x, times, extra)
+    p_x = (u ** 2 + 0.5 * u_x ** 2) @ _weights(a, b, nx).T
+    R = u_t + u * u_x + p_x
+    leak = 2.0 * (u - u_xx) * R
+    wq = trapezoid_weights(x)
+    E, M = (u ** 2 + u_x ** 2) @ wq, u @ wq
+    cols = {"E_b": E, "M_b": M, "dEdt_meas": np.gradient(E, times), "dEdt_pred": leak @ wq,
+            "dMdt_meas": np.gradient(M, times), "dMdt_pred": R @ wq}
+    q, _ = peaks_trajectory(ctx.model, ctx.batch, times, a, b, n_peaks=len(ctx.cfg.q0), n=n,
+                            min_height=min_height)
+    for d in deltas:
+        mask = strip_mask(x, q, d)
+        cols[f"leak_share_d{d:g}"] = strip_share(leak, mask, wq)
+        cols[f"loss_share_d{d:g}"] = strip_share(R ** 2, mask, wq)
+        cols[f"strip_frac_d{d:g}"] = (mask @ wq) / (b - a)
+    if len(times) == len(ctx.t):
+        ctx.long.update(cols)
+    else:
+        ctx.long_tables.append(pd.DataFrame({"t": times, **cols}))
+    t1 = ctx.T - 0.25 if t1 is None else ctx.time(t1)
+    tol = 1e-9 * ctx.T
+    win = (times >= t0 - tol) & (times <= t1 + tol)
+    i0, i1 = np.flatnonzero(win)[[0, -1]]
+    diff = cols["dEdt_meas"][win] - cols["dEdt_pred"][win]
+    out = {"budget_err": float(abs(np.trapezoid(diff, times[win])) / abs(E[i1] - E[i0])),
+           "dEdt_corr": float(np.corrcoef(cols["dEdt_meas"][win], cols["dEdt_pred"][win])[0, 1]),
+           "dE_rel": float(abs(E[-1] - E[0]) / E[0]), "dM_rel": float(abs(M[-1] - M[0]) / abs(M[0]))}
+    for d in deltas:
+        for kind in ("leak_share", "loss_share", "strip_frac"):
+            out[f"{kind}_d{d:g}"] = float(np.nanmean(cols[f"{kind}_d{d:g}"]))
+    return out
+
+
+@MEASURES.register("tip_width")
+def tip_width(ctx, side=0.3, n=1201, t0=0.0, column="eps"):
+    r"""Width of each tracked crest's tip (peak_trajectory / peaks_trajectory before it): with the
+    one-sided limits $L_\mp=|u_x(\hat q_i\mp\,$side$)|$, $\varepsilon_i(t)$ = the distance between the
+    points nearest $\hat q_i$ on each side where $|u_x|$ (autograd, on n points spanning
+    $\hat q_i\pm$ side) first reaches $L_\mp/2$; NaN where a crest is missing or a side never reaches
+    it. Long columns {column}{i}; scalars eps_mean = the mean of $\varepsilon$ of the tallest crest
+    (largest exact $p_i(t)$, crests left to right) over the grid times in $[t_0,T]$ (NaN left out) and
+    eps_n, the number of times averaged."""
+    q, _ = _need_traj(ctx)
+    n = int(n) | 1                                     # odd: the middle point is q_hat
+    p = _exact_p_left_to_right(ctx)
+    if p.shape[1] != q.shape[1]:
+        raise ValueError(f"tip_width needs a trajectory of {p.shape[1]} crests, not {q.shape[1]}")
+    n_t, n_c = q.shape
+    missing = np.isnan(q)
+    off = np.linspace(-side, side, n)
+    pts = np.where(missing, 0.0, q)[:, :, None] + off[None, None, :]
+    u_fn, dtype, device = as_field(ctx.model, ctx.batch)
+    extra = nodes_per_time(ctx.batch) if ctx.batch is not None else 0
+    step = max(1, EVAL_CHUNK // (n_c * n + extra))
+    g = []
+    for i in range(0, n_t, step):
+        xx = torch.as_tensor(pts[i:i + step], dtype=dtype, device=device).reshape(-1, 1).requires_grad_(True)
+        tt = torch.as_tensor(np.repeat(ctx.t[i:i + step], n_c * n), dtype=dtype, device=device).reshape(-1, 1)
+        u = u_fn(xx, tt)
+        g.append(torch.autograd.grad(u.sum(), xx)[0].detach().abs().double().cpu().numpy().reshape(-1, n_c, n))
+    g = np.concatenate(g)
+    c0, h = n // 2, off[1] - off[0]
+
+    def reach(side_values, limit):                     # side_values outward from q_hat
+        hit = side_values >= 0.5 * limit[..., None]
+        return np.where(hit.any(-1), hit.argmax(-1) * h, np.nan)
+
+    eps = reach(g[..., c0::-1], g[..., 0]) + reach(g[..., c0:], g[..., -1])
+    eps[missing] = np.nan
+    for i in range(n_c):
+        ctx.long[f"{column}{i + 1}"] = eps[:, i]
+    tall = eps[np.arange(n_t), np.argmax(p, axis=1)]
+    window = (ctx.t >= ctx.time(t0) - 1e-9 * ctx.T) & ~np.isnan(tall)
+    return {"eps_mean": float(tall[window].mean()) if window.any() else np.nan, "eps_n": int(window.sum())}
 
 
 @MEASURES.register("training_curves")

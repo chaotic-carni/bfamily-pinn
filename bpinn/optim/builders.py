@@ -16,7 +16,8 @@ def lbfgs(params,stage):
     Optional keys, defaults in brackets: lr [1.0], max_iter [20],
     history_size [50], tolerance_grad [1e-7], tolerance_change [1e-9],
     line_search_fn [strong_wolfe; null: no line search, fixed step lr].
-    Keys read by the trainer, not here: stall_window, stall_rtol, eval_dtype.
+    Keys read by the trainer, not here: stall_window, stall_rtol, eval_dtype,
+    stall_fallback.
     One trainer step = one optimizer.step() = up to max_iter L-BFGS
     iterations, so iters: 100 with max_iter: 20 is up to 2000 iterations.
     Do not set max_iter to 1: the line search then gets only one function

@@ -1,0 +1,19 @@
+# peakon_fast.yaml (R05 variant L4) with stall_fallback: float64 (brief R06): on a float32 stall the
+# L-BFGS stage switches to float64 evaluations and continues; a float64 stall ends it.
+# nl_chunk: as peakon_fast, ++case.nl_chunk=120000 for the dense nonlocal cases on the 6 GB GPU.
+# Use together with dtype=float64.
+stages:
+- name: adam
+  iters: 5000
+  lr: 0.001
+- name: lbfgs
+  iters: 200
+  max_iter: 20
+  tolerance_change: 1.0e-15
+  tolerance_grad: 1.0e-12
+  line_search_fn: strong_wolfe
+  history_size: 50
+  stall_window: 10
+  stall_rtol: 0.0001
+  eval_dtype: float32
+  stall_fallback: float64

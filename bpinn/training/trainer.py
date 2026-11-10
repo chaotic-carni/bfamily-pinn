@@ -17,9 +17,14 @@ after j outer steps of the stage, i.e. the value optim.step returns for outer st
 evaluation; after outer step k the test uses $L_{k-1}$, so the first possible stop is after step
 w+1); stats stopped_early_at = k, the number of outer steps done. eval_dtype float32 keeps
 the optimiser state and parameters in the stage's dtype and evaluates the loss and gradient in a
-float32 twin of the model (accumulations in float64 as always), the gradient cast back. stats (a dict
+float32 twin of the model (accumulations in float64 as always), the gradient cast back. stall_fallback
+float64 (with eval_dtype float32; default null) turns the first stall of the stage into a switch: the
+closure evaluates in the stage's own dtype from then on, the stall window starts again, and the
+stage continues with the same L-BFGS state and outer-step budget; a second stall stops it as usual.
+stats switched_to_float64_at = the number of outer steps done at the switch (None if none). stats (a dict
 passed to train) receives lbfgs_function_evals (closure calls of L-BFGS stages), lbfgs_wall_s (their
-wall time, tracker calls included), stopped_early_at and eval_dtype where they apply.
+wall time, tracker calls included), stopped_early_at, switched_to_float64_at and eval_dtype where they
+apply.
 
 Two-pass terms (registry TWO_PASS, e.g. ch_nonlocal with case nl_chunk > 0): the closure lets such a
 term accumulate its own exact gradient (loss_and_backward) and runs the ordinary backward() for
@@ -202,8 +207,14 @@ def train(model, batch, terms, stages, cfg, log_every, history=None, callback=No
             eval_dtype = stage.get("eval_dtype")
             if eval_dtype not in (None, "float32"):
                 raise ValueError(f"eval_dtype must be null or float32, not {eval_dtype!r}")
+            stall_fallback = stage.get("stall_fallback")
+            if stall_fallback not in (None, "float64"):
+                raise ValueError(f"stall_fallback must be null or float64, not {stall_fallback!r}")
+            if stall_fallback is not None and eval_dtype != "float32":
+                raise ValueError("stall_fallback: float64 needs eval_dtype: float32")
+            switched = bool(resume is not None and stage_index == first_stage and resume.get("stage_switched"))
             twin = None
-            if eval_dtype == "float32":
+            if eval_dtype == "float32" and not switched:
                 with default_dtype(torch.float32):
                     twin = copy.deepcopy(model).to(torch.float32)
                 twin_batch = cast_batch(stage_batch, torch.float32)
@@ -213,6 +224,8 @@ def train(model, batch, terms, stages, cfg, log_every, history=None, callback=No
                 stats.setdefault("lbfgs_wall_s", 0.0)
             if stall_window > 0:
                 stats.setdefault("stopped_early_at", None)
+            if stall_fallback is not None:
+                stats.setdefault("switched_to_float64_at", None)
             wall_base, stage_t0 = stats.get("lbfgs_wall_s", 0.0), time.perf_counter()
 
             def stage_wall():
@@ -245,8 +258,12 @@ def train(model, batch, terms, stages, cfg, log_every, history=None, callback=No
                     if len(losses) > stall_window:
                         before = losses[-1 - stall_window]
                         if (before - losses[-1]) / before < stall_rtol:
-                            stats["stopped_early_at"] = step_in_stage + 1
-                            stop = True
+                            if stall_fallback is not None and not switched:
+                                switched, twin, losses = True, None, []
+                                stats["switched_to_float64_at"] = step_in_stage + 1
+                            else:
+                                stats["stopped_early_at"] = step_in_stage + 1
+                                stop = True
                 log_now = global_step % log_every == 0
                 eval_now = callback is not None and eval_every > 0 and global_step % eval_every == 0
                 if log_now or eval_now:
@@ -270,7 +287,7 @@ def train(model, batch, terms, stages, cfg, log_every, history=None, callback=No
                                  "stage": stage_index, "step_in_stage": stage["iters"] if stop else step_in_stage + 1,
                                  "global_step": global_step, "history": copy.deepcopy(history),
                                  "rng": rng_states(), "elapsed": time.perf_counter() - start,
-                                 "stats": dict(stats), "stage_losses": list(losses),
+                                 "stats": dict(stats), "stage_losses": list(losses), "stage_switched": switched,
                                  **(ckpt_extra or {})}, ckpt_path)
                 if stop:
                     break

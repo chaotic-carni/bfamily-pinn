@@ -19,7 +19,7 @@ bfamily-pinn/
 │   ├── archive.py                move a bad run to _archive/ with a reason (and undo)
 │   ├── analysis/
 │   │   ├── runs.py               load run folders, metas, metrics, arrays; newest finished run by name; load a network
-│   │   ├── measure.py            post-hoc measurements of finished runs (MEASURES registry) -> CSV + long CSV
+│   │   ├── measure.py            post-hoc measurements of finished runs (MEASURES registry) -> CSV + long CSV; strip and trapezoid helpers of energy_budget
 │   │   ├── check.py              predictions (data specs, RULES registry), plots -> RESULTS.md
 │   │   ├── peakon_report.py      summary tables and figures of a family -> reports/<family>/
 │   │   └── explorer.ipynb        interactive look at finished runs
@@ -44,7 +44,7 @@ bfamily-pinn/
 │   ├── optim/                    OPTIMIZERS registry and builders (adam, lbfgs)
 │   ├── physics/                  peakon ODEs, periodic version, projection, exact solutions, H^1 norms
 │   ├── reference/                RK reference solver, Holden-Raynaud tables
-│   ├── tracking/                 meta.json (git, environment), run-folder writers, config hash and checkpoint loading, MLflow
+│   ├── tracking/                 meta.json (git, environment), run-folder writers, unique run folders (claim_run_dir), config hash and checkpoint loading, MLflow
 │   └── training/trainer.py       compute_loss, loss_and_backward (two-pass terms) and the staged training loop (precision per stage, resume.pt)
 ├── configs/
 │   ├── config.yaml               defaults and top-level settings (seed, dtype, init_from, eval_every, precision, ckpt_every, device_mem_fraction, ...)
@@ -52,7 +52,7 @@ bfamily-pinn/
 │   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (fit by data), *_field_nl[_hard] (nonlocal grid), peakon2sep / peakon1p2 / peakon1T8 _field_nl (other peakon data), peakon2 / peakon1p2 _field_nl_dense (uniform nonlocal times) and _field_nl_ut (u_t representation), peakon2 / peakon1p2 _field_nl_dense_iccrest (IC points at the crests) and _field_nl_dense_icdense (4000 IC points), peakon2 / peakon1p2 _field_nl_dense_iccrest_ux (u_x representation), toy_sin
 │   ├── model/                    mlp, field_mlp, ode_pinn
 │   ├── loss/                     toy, peakon_ode, peakon_ode_H, ch_field, ch_field_hard, ch_nonlocal, ch_nonlocal_hard, ch_nonlocal_ic10 (IC weight 10), field_data
-│   └── optim/                    adam, lbfgs, adam_lbfgs, peakon, peakon_long (3x the peakon iterations), peakon_adam / peakon_lbfgs (the two peakon stages alone, for stage-only training), peakon_fast (peakon with the L-BFGS options chosen by R05, variant L4)
+│   └── optim/                    adam, lbfgs, adam_lbfgs, peakon, peakon_long (3x the peakon iterations), peakon_adam / peakon_lbfgs (the two peakon stages alone, for stage-only training), peakon_fast (peakon with the L-BFGS options chosen by R05, variant L4), peakon_fast2 (peakon_fast with stall_fallback: float64, R06)
 ├── experiments/                  one folder per experiment, data only (section 13)
 │   ├── E01_ch_peakon/            failure study of the field PINN on the CH peakon
 │   │   ├── PLAN.md               the brief's context, tests and pre-stated predictions
@@ -71,7 +71,9 @@ bfamily-pinn/
 │   ├── R03_local_runs/           validation V1 of mixed precision: the E07 soft runs with precision=mixed (same layout as E01)
 │   ├── E11_ic_crests/            IC points clustered at the initial crests, or 4000 uniform IC points, vs the E10 u control; T11a ch_ic per IC layout (same layout as E01)
 │   ├── R05_lbfgs/                L-BFGS options benchmark (stall stop, no line search, float32 evaluation, history 20) from Adam-only checkpoints, nl_chunk and parallel throughput; bench.py does the throughput runs and the decision (same layout as E01)
-│   └── E12_ux_representation/    the network predicts u_x (u rebuilt by integration in x) vs a u control (rule D3); T0 x-step check (rule D2) and crest sharpness (same layout as E01)
+│   ├── E12_ux_representation/    the network predicts u_x (u rebuilt by integration in x) vs a u control (rule D3); T0 x-step check (rule D2) and crest sharpness (same layout as E01)
+│   ├── E12b_ux_reruns/           the six E12 one-peak runs again with optim=peakon_fast2 (stall fallback), plus a rerun check of a never-stalled two-peak run (same layout as E01)
+│   └── D1_energy_budget/         energy and mass budget $dE/dt=2\int mR\,dx$ of trained networks, crest-strip shares of the leak and of the loss, tip width; no training (same layout as E01)
 ├── reports/holden_raynaud/       summary tables and figures of the holden_raynaud family
 ├── tests/                        pytest suite (section 10)
 └── docs/STRUCTURE.md             this document
@@ -136,6 +138,9 @@ The configuration system is [Hydra](https://hydra.cc). It merges the chosen file
 ```
 1. Hydra builds the final config and creates the run folder
        runs/<family>/<date>_<time>_<model>_<case>_s<seed>/
+   (if that folder already belongs to another run started in the same second, the run writes to
+   <folder>_2, <folder>_3, ... instead: tracking/run_dir.claim_run_dir; a folder holding a
+   resume.pt is reused, section 6)
 2. save config.yaml
 3. set the seed, the default dtype (float32 / float64) and the device (cpu / cuda)
 4. write meta.json with status "running", git commit, versions, device, start time
@@ -171,8 +176,8 @@ The config only contains names (`model: ode_pinn`, `loss term: peakon_ode`). A *
 | `LOSSES` | `bpinn/losses/registry.py` | `toy_ode`, `toy_ic`, `peakon_ode`, `peakon_momentum`, `peakon_hamiltonian`, `ch_pde`, `ch_ic`, `ch_bc`, `field_data` |
 | `OPTIMIZERS` | `bpinn/optim/registry.py` | `adam`, `lbfgs` |
 | `FIELDS` | `bpinn/diagnostics/fields.py` | `peakon_field`, `gaussian_field`, `peakon_sum_field` |
-| `MEASURES` | `bpinn/analysis/measure.py` | `meta`, `evaluator`, `loss_terms`, `u_at`, `peak_position`, `peak_trajectory`, `peaks_trajectory`, `position_at`, `height_at`, `position_error_at`, `reference_trajectory`, `mean_speed`, `mean_height`, `speed_height_error`, `n_missing`, `conservation`, `drift_rate`, `error_vs_time`, `nonlocal_residual_vs_time`, `ut_reconstruction`, `ux_reconstruction`, `right_end`, `crest_sharpness`, `ic_at_crests`, `training_curves` |
-| `RULES` | `bpinn/analysis/check.py` | `all_lt`, `all_gt`, `mean_ratio_ge`, `monotone`, `within_range_of`, `argmin_within`, `equal_to_decimals`, `all_of`, `any_of` |
+| `MEASURES` | `bpinn/analysis/measure.py` | `meta`, `evaluator`, `loss_terms`, `u_at`, `peak_position`, `peak_trajectory`, `peaks_trajectory`, `position_at`, `height_at`, `position_error_at`, `reference_trajectory`, `mean_speed`, `mean_height`, `speed_height_error`, `n_missing`, `conservation`, `drift_rate`, `error_vs_time`, `nonlocal_residual_vs_time`, `ut_reconstruction`, `ux_reconstruction`, `right_end`, `crest_sharpness`, `energy_budget`, `tip_width`, `ic_at_crests`, `training_curves` |
+| `RULES` | `bpinn/analysis/check.py` | `all_lt`, `all_gt`, `all_ge`, `all_le`, `corr_ge`, `mean_ratio_ge`, `monotone`, `within_range_of`, `argmin_within`, `equal_to_decimals`, `all_of`, `any_of` |
 
 A component registers itself with a decorator:
 
@@ -234,6 +239,7 @@ Training never needs to know which model, case or loss it is running.
 - `line_search_fn` (`strong_wolfe` | `null`, default `strong_wolfe`) and `history_size` (default 50), passed to `torch.optim.LBFGS`. With `null` there is no line search: each inner iteration moves by the fixed step `lr`.
 - `stall_window` $w$ (default 0, off) and `stall_rtol` $r$ (default $10^{-4}$), read by the trainer for any stage: the stage stops after an outer step if $(L_{j-w}-L_j)/L_{j-w}<r$, where $L_j$ is the exact loss after $j$ outer steps, i.e. the value `optim.step` returns for outer step $j+1$ (no extra evaluation, so after outer step $k$ the test uses $L_{k-1}$ and the first possible stop is after step $w+1$). `meta.json` records `stopped_early_at` ($k$, outer steps done in the stage; `null` if it ran to the end).
 - `eval_dtype` (`null` | `float32`, default `null`): the optimiser state and parameters stay in the stage's dtype (float64); the closure copies the parameters into a float32 twin of the model, evaluates loss and gradient there with a float32 copy of the batch (accumulations in float64 as under `precision: mixed`) and hands the gradient back cast to float64. `meta.json` records `eval_dtype`.
+- `stall_fallback` (`null` | `float64`, default `null`; needs `eval_dtype: float32`): the first time the stall rule fires in the stage, the closure switches to float64 evaluations (the stage's own model and batch), the stall window starts again, and the stage continues with the same L-BFGS state and the same outer-step budget; a second stall stops the stage as above. `meta.json` records `switched_to_float64_at` (outer steps done at the switch; `null` if it never switched) next to `stopped_early_at`; `resume.pt` records whether the stage has switched. `configs/optim/peakon_fast2.yaml` is `peakon_fast.yaml` plus this key.
 - Every run with an L-BFGS stage records `lbfgs_function_evals` (closure calls in L-BFGS stages) and `lbfgs_wall_s` (their wall time, tracker calls included) in `meta.json`.
 - Stage-only training: an optimiser config may hold a single stage. `optim=peakon_adam` saves `checkpoint.pt` as every run; `optim=peakon_lbfgs init_from=<that run>` continues with L-BFGS. Under `precision: mixed` the Adam-only run ends with the model cast to float64 and the L-BFGS-only run loads it into its float64 model, as at the stage switch of a combined run; the two runs together give the combined run's weights ($10^{-12}$, `tests/test_lbfgs_options.py`). `peakon_lbfgs.yaml` spells out every L-BFGS key with its default.
 
@@ -342,7 +348,9 @@ The ODE right-hand side is written once, in PyTorch, and used both by the refere
 - diagnostics: residual and loss of analytic fields, peak tracking (`test_trajectory.py`), conservation (`test_conservation.py`), loss comparison (`test_loss_compare.py`), field scan (`test_field_scan.py`);
 - the chunked nonlocal term (`test_nl_chunk.py`): two-pass gradient equals the single-graph gradient ($10^{-12}$ relative) for `field_rep` `u`, `ut` and `ux` and several `nl_chunk` values (some not dividing the point count), same loss value; 20 Adam + 3 L-BFGS steps give the same weights ($10^{-10}$); chunked evaluation equals the single graph; defaults unchanged; float32 times are nodes; mixed precision with chunks;
 - IC layouts (`test_ic_crests.py`): the uniform layout is the old batch; the crest layout contains every $q_{0,i}$, has $n_{ic}+41\times$(crests) points on the E11 cases, is sorted, has `u_ic` $=u_0$, changes nothing else, clips to the domain; `ic_at_crests` on the exact field has errors $<10^{-12}$;
-- L-BFGS options (`test_lbfgs_options.py`): the defaults (and the defaults written out) are bitwise the old training; `peakon_adam` + `peakon_lbfgs` are the stages of `peakon`; `stall_window` stops on a flat loss after $w+1$ steps, not on a decreasing one, and is relative to the window; `line_search_fn: null` runs and lowers the loss; `eval_dtype: float32` evaluates a float32 model and batch (`nl_w` float64), keeps the parameters float64 and passes the float32 gradient as float64; the evaluation counter equals a manual count; Adam-only then L-BFGS-only from its checkpoint equals the combined run ($10^{-12}$, float64 and mixed, through the sweep and `bpinn.run`);
+- L-BFGS options (`test_lbfgs_options.py`): the defaults (and the defaults written out) are bitwise the old training; `peakon_adam` + `peakon_lbfgs` are the stages of `peakon`; `stall_window` stops on a flat loss after $w+1$ steps, not on a decreasing one, and is relative to the window; `line_search_fn: null` runs and lowers the loss; `eval_dtype: float32` evaluates a float32 model and batch (`nl_w` float64), keeps the parameters float64 and passes the float32 gradient as float64; the evaluation counter equals a manual count; Adam-only then L-BFGS-only from its checkpoint equals the combined run ($10^{-12}$, float64 and mixed, through the sweep and `bpinn.run`); `stall_fallback`: `peakon_fast2` is `peakon_fast` plus the key, without a stall the training is bitwise the same, on a flat loss it switches to float64 after $w+1$ steps and stops $w+1$ steps later, the switch keeps the optimiser object and its history, and it needs `eval_dtype: float32`;
+- energy budget and tip width (`test_energy_budget.py`): on a translating Gaussian with a wrong speed both rates are 0 to rounding; on a Gaussian of growing height `dEdt_pred` equals `dEdt_meas` to $10^{-4}$ relative (mass to $2\times10^{-3}$, the $P$ boundary term); the exact one peakon keeps $E=2p^2$ with $\lvert$`dEdt_meas`$\rvert<10^{-3}E$; strip shares and their complements sum to 1; `tip_width` of a smoothed peakon grows with the smoothing and matches the analytic half-slope width; both measures run on `u` and `ux` networks;
+- run folders (`test_run_dir.py`): `claim_run_dir` gives `_2`, `_3`, ... for a taken folder, reuses a folder with `resume.pt`, skips an old folder with `meta.json`; two `bpinn.run` processes given the same folder both finish, in separate folders;
 - long local runs (`test_local_runs.py`): activation checkpointing gives the same outputs and gradients ($10^{-12}$); a run interrupted inside the Adam or the L-BFGS stage and resumed from `resume.pt` gives bitwise the same weights and history as an uninterrupted one (float64 and mixed); writing checkpoints changes nothing; default precision is bitwise the old training loop; under `mixed` the Adam stage is float32 and L-BFGS float64, and the cumulative sum and the $P_x$ product run in float64; the sweep resumes an interrupted run in the same folder, ignores a `resume.pt` of another config, and retries an out-of-memory run once with checkpointing;
 - the experiment engine: sweep runner on tiny CPU runs (parallel equals sequential, `init_from` waits, resume, failure handling: `test_sweep.py`), measurements on exact peakon fields (`test_measure.py`), every check rule with a PASS and a FAIL case (`test_check.py`).
 
@@ -443,6 +451,8 @@ and check on it with `cat experiments/<name>/results/STATUS.md` or `tail -n 30 e
 | `ux_reconstruction` {nq} | for a network predicting $u$ (or a reference row): `rec_rel_l2_nq{n}`, `rec_max_nq{n}` for each n, the trapezoid rebuild of the $u_x$ representation from $w=\partial_xu$ (autograd) at $(x_{\max}-x_{\min})/n$ steps, starting from $\tilde u(x_{\min},t)=0$, against $u$ itself on the evaluator's $(t,x)$ grid |
 | `right_end` {column} | `right_end` $=\max_t\lvert u(x_{\max},t)\rvert$ over the grid times ($x_{\max}$ the right end of the training domain) |
 | `crest_sharpness` {delta, t0, column} | after a `peak_trajectory` / `peaks_trajectory`: per crest $i$ (left to right, matched to the reference peakons left to right) the jump $u_x(\hat q_i-\delta)-u_x(\hat q_i+\delta)$ ($\delta$ default 0.05, autograd) against the exact $2p_i(t)$; long `jump{i}`, `jump{i}_ex`, `jump_ratio` (measured / exact for the crest with the largest exact $p_i(t)$; NaN where a crest is missing); `jump_ratio_mean` (mean of `jump_ratio` over grid times in $[t_0,T]$, $t_0$ default 0.5) and `jump_ratio_n` (times averaged). The exact field gives $\approx e^{-\delta}$ |
+| `energy_budget` {n_t, nx, deltas, min_height, n, t0, t1} | at n_t (default 161) uniform times on the uniform grid of nx (default 4801) points over the training domain: $E=\int(u^2+u_x^2)dx$, $M=\int u\,dx$ (trapezoid; $u,u_x,u_t,u_{xx}$ by autograd), `dEdt_meas`, `dMdt_meas` (`np.gradient` in $t$: central inside, one-sided at 0 and $T$), and with $R=u_t+uu_x+P_x$ ($P_x$ by the product integration of `ch_nonlocal` on this grid) and $m=u-u_{xx}$: `dEdt_pred` $=2\int mR\,dx$, `dMdt_pred` $=\int R\,dx$. Strips $S_\delta$ of half-width $\delta$ (default 0.1, 0.2, 0.5) around the crests found by `peaks_trajectory` at these times (as many as the case's `q0`, `min_height` default 0.05): `leak_share_d{δ}` (share of $2\int mR$ from $S_\delta$), `loss_share_d{δ}` (share of $\int R^2$), `strip_frac_d{δ}` (strip width / domain length). Long `E_b`, `M_b`, the four rates and the shares (own long table if n_t differs from the grid). Scalars: `budget_err` $=\lvert\int_{t_0}^{t_1}(\text{meas}-\text{pred})dt\rvert/\lvert E(t_1)-E(t_0)\rvert$ over $[t_0,t_1]$ (default $[0.25,T-0.25]$), `dEdt_corr` (Pearson, same window), `dE_rel` $=\lvert E(T)-E(0)\rvert/E(0)$, `dM_rel` likewise, and the time means of every share and strip fraction (same names). On the truncated domain $\int R\,dx=dM/dt+P(x_{\max})-P(x_{\min})$, and $P$ decays only like $e^{-\text{distance}}$ |
+| `tip_width` {side, n, t0, column} | after a `peak_trajectory` / `peaks_trajectory`: per crest $i$, $\varepsilon_i(t)$ = distance between the points nearest $\hat q_i$ on each side where $\lvert u_x\rvert$ (autograd, n points over $\hat q_i\pm$ side, side default 0.3) first reaches half of $\lvert u_x(\hat q_i\mp\text{side})\rvert$; long `eps{i}`; `eps_mean` (mean for the crest with the largest exact $p_i(t)$ over grid times in $[t_0,T]$, $t_0$ default 0) and `eps_n` |
 | `training_curves` {columns, dropna} | rows of `metrics.csv` into the long table |
 
 **Predictions.** Each has `id`, `statement`, `data`, `rule`, and optionally `show`, `formats`, `expect_rows` and `report`. The verdict is PASS, FAIL or MISSING: MISSING when the rule has no rows to judge or the row count differs from `expect_rows`.
@@ -465,6 +475,8 @@ A data spec is applied in this order:
 | rule | passes when |
 |---|---|
 | `all_lt` / `all_gt` {column, threshold} | every row's value is below / above the threshold; the threshold is a number or `{agg, column, where}` (e.g. the mean of the baselines) |
+| `all_ge` / `all_le` {column, threshold} | the same with $\geq$ / $\leq$ |
+| `corr_ge` {x, y, threshold, method} | the correlation of columns x and y over the rows (`method` spearman, the default, or pearson) is $\geq$ threshold; MISSING with fewer than 2 rows |
 | `mean_ratio_ge` {column, a, b, k} | mean over rows `a` $\geq k\times$ mean over rows `b` |
 | `monotone` {column, key, direction, order, average, key_range, per} | the values are strictly monotone over the key in the given order; `average` takes means over equal keys first, `key_range` keeps keys in $[lo,hi]$, `per` checks each group separately |
 | `within_range_of` {column, a, b, margin} | every value of `a` lies in $[\min b-lo,\ \max b+hi]$ |
@@ -698,6 +710,13 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 ---
 
 ## Changelog
+
+**2026-11-10: R06+D1: stall fallback, energy-budget and tip-width measures, configs, tests**
+- Trainer stage key `stall_fallback: null | float64` (section 6): with `eval_dtype: float32`, the first stall switches the L-BFGS closure to float64 and the stage continues with the same state and budget; `meta.json` gains `switched_to_float64_at`. Default unchanged. `configs/optim/peakon_fast2.yaml` (`peakon_fast.yaml` + `stall_fallback: float64`; `peakon_fast.yaml` unchanged).
+- Measures `energy_budget`, `tip_width`; helpers `trapezoid_weights`, `strip_mask`, `strip_share` in `bpinn/analysis/measure.py`.
+- Rules `all_ge`, `all_le`, `corr_ge` (Spearman or Pearson).
+- Unique run folders: `bpinn/tracking/run_dir.claim_run_dir`, used by `bpinn/run.py`: a folder that already holds another run (two runs started in the same second) gives `<folder>_2`, `_3`, ...; claimed by an exclusive `.run_claim` file; a folder with `resume.pt` is reused.
+- `tests/test_energy_budget.py`, `tests/test_run_dir.py`; additions to `tests/test_lbfgs_options.py` and `tests/test_check.py`.
 
 **2026-11-10: E12: T0, D2/D3 choices, final spec**
 - `ux_nq: 1200` in `peakon2_field_nl_dense_iccrest_ux` and `peakon1p2_field_nl_dense_iccrest_ux` (rule D2 of E12); `experiments/E12_ux_representation/` `PLAN.md` choices and final `spec.yaml` (optim=peakon_fast with the E12-u control arm, --jobs 1); `results/t0.csv`.

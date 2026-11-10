@@ -8,6 +8,8 @@ TF32 matmuls are off. precision: float64 | mixed (bpinn/training/trainer.py).
 Resume: with ckpt_every > 0 the trainer writes resume.pt every ckpt_every steps. A run started in a
 folder that holds a resume.pt (hydra.run.dir=<folder>) continues from it if its config hash
 matches (else it refuses), keeps the folder's meta.json and appends the step to resumed_at_steps.
+Run folders are unique: if the folder Hydra chose already belongs to another run (two runs started in
+the same second), the run writes to <folder>_2, <folder>_3, ... (claim_run_dir).
 The environment variable BPINN_OOM_RETRY=1 (set by the sweep runner) records oom_retry: true.
 """
 
@@ -27,7 +29,7 @@ from bpinn.data import CASES, EVALUATORS, TRACKERS
 from bpinn.models import build_model
 from bpinn.tracking import tracker
 from bpinn.tracking.meta import environment_info, git_info, now_iso, save_meta
-from bpinn.tracking.run_dir import (config_hash, load_checkpoint, save_checkpoint, save_config,
+from bpinn.tracking.run_dir import (claim_run_dir, config_hash, load_checkpoint, save_checkpoint, save_config,
                                     save_metrics, save_arrays)
 from bpinn.training.trainer import PRECISIONS, train, compute_loss, load_resume
 
@@ -55,7 +57,7 @@ def final_evaluation(model, batch, terms, cfg, device):
 def main(cfg):
     t_start = time.perf_counter()
     print(OmegaConf.to_yaml(cfg))
-    run_dir = HydraConfig.get().runtime.output_dir
+    run_dir = str(claim_run_dir(HydraConfig.get().runtime.output_dir))
     print(f"run dir: {run_dir}")
     save_config(cfg, run_dir)
 
@@ -154,7 +156,7 @@ def main(cfg):
         meta["error"] = f"{type(err).__name__}: {err}"
         raise
     finally:
-        meta.update(stats)   # lbfgs_function_evals, lbfgs_wall_s, stopped_early_at, eval_dtype
+        meta.update(stats)   # lbfgs_function_evals, lbfgs_wall_s, stopped_early_at, switched_to_float64_at, eval_dtype
         save_metrics(history, run_dir)
         meta["end_time"] = now_iso()
         meta["wall_s"] = prior_wall + time.perf_counter() - t_start

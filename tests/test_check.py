@@ -38,6 +38,22 @@ def test_all_lt_and_all_gt(results):
     assert run(results, {"name": "all_lt", "column": "x", "threshold": 1, "where": 'group == "C"'}) == "MISSING"
 
 
+def test_all_ge_all_le_and_corr_ge(results):
+    assert run(results, {"name": "all_ge", "column": "x", "threshold": 1.0}, query='group == "B"') == "PASS"
+    assert run(results, {"name": "all_gt", "column": "x", "threshold": 1.0}, query='group == "B"') == "FAIL"
+    assert run(results, {"name": "all_le", "column": "x", "threshold": 0.3}, query='group == "A"') == "PASS"
+    assert run(results, {"name": "all_le", "column": "x", "threshold": 0.29}, query='group == "A"') == "FAIL"
+    # A: x up, y down (rank correlation -1); B: both up (+1); all six: x and y ranks
+    assert run(results, {"name": "corr_ge", "x": "x", "y": "y", "threshold": 0.99, "where": 'group == "B"'}) == "PASS"
+    assert run(results, {"name": "corr_ge", "x": "x", "y": "y", "threshold": -0.99, "where": 'group == "A"'}) == "FAIL"
+    df = load_data({"csv": "t.csv"}, results)
+    ok, _, lines = evaluate_rule(df, {}, {"name": "corr_ge", "x": "x", "y": "y", "threshold": 0})
+    assert ok is False and f"{df.x.corr(df.y, method='spearman'):.4f}" in lines[1]
+    assert evaluate_rule(df, {}, {"name": "corr_ge", "x": "x", "y": "y", "threshold": 0, "method": "pearson"})[0] \
+        == bool(df.x.corr(df.y) >= 0)
+    assert run(results, {"name": "corr_ge", "x": "x", "y": "y", "threshold": 0, "where": 'group == "C"'}) == "MISSING"
+
+
 def test_mean_ratio_ge(results):
     rule = {"name": "mean_ratio_ge", "column": "x", "a": 'group == "B"', "b": 'group == "A"'}
     assert run(results, {**rule, "k": 9.9}) == "PASS"         # 2.0 >= 9.9 * 0.2

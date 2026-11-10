@@ -255,3 +255,80 @@ def test_adam_only_then_lbfgs_only_equals_the_combined_run(tmp_path, precision):
     assert "lbfgs_function_evals" not in metas["adam"]
     final, ref = metas["lbfgs"]["final"], metas["both"]["final"]
     assert set(final) == set(ref) and all(final[k] == pytest.approx(ref[k], rel=1e-10, abs=1e-14) for k in ref)
+
+
+# ---------------------------------------------------------------- stall fallback (R06)
+
+FAST = {"stall_window": 3, "stall_rtol": 1e-4, "eval_dtype": "float32"}
+
+
+def test_peakon_fast2_is_peakon_fast_plus_the_fallback():
+    fast = OmegaConf.to_container(OmegaConf.load(REPO / "configs/optim/peakon_fast.yaml"))["stages"]
+    fast2 = OmegaConf.to_container(OmegaConf.load(REPO / "configs/optim/peakon_fast2.yaml"))["stages"]
+    assert fast2 == [fast[0], {**fast[1], "stall_fallback": "float64"}]
+    assert "stall_fallback" not in fast[1]
+
+
+def test_fallback_without_a_stall_is_bitwise_the_same(float64):
+    batch = tiny_batch()
+    a, b = tiny_net(), tiny_net()
+    sa, sb = {}, {}
+    stage = dict(LBFGS, iters=6, stall_window=3, stall_rtol=1e-12, eval_dtype="float32")
+    ha = train(a, batch, TERMS, [STAGES[0], stage], None, 1, stats=sa)
+    hb = train(b, batch, TERMS, [STAGES[0], dict(stage, stall_fallback="float64")], None, 1, stats=sb)
+    assert torch.equal(weights(a), weights(b)) and without_time(ha) == without_time(hb)
+    assert sa["stopped_early_at"] is None and sb["switched_to_float64_at"] is None
+    assert {k: v for k, v in sb.items() if k not in ("switched_to_float64_at", "lbfgs_wall_s")} == \
+        {k: v for k, v in sa.items() if k != "lbfgs_wall_s"}
+
+
+def test_fallback_switches_on_a_flat_loss_then_stops(float64, monkeypatch):
+    seen = []
+
+    def fake(model, batch, terms, cfg):
+        seen.append(next(model.parameters()).dtype)
+        for p in model.parameters():
+            p.grad = torch.zeros_like(p)
+        return torch.tensor(1.0), {"fake": 1.0}
+    monkeypatch.setattr(trainer, "loss_and_backward", fake)
+    stats = {}
+    stage = dict(LBFGS, iters=50, **FAST, stall_fallback="float64")
+    history = train(tiny_net(), tiny_batch(), TERMS, [stage], None, 1, stats=stats)
+    assert stats["switched_to_float64_at"] == 4 and stats["stopped_early_at"] == 8 and len(history) == 8
+    assert seen == [torch.float32] * 4 + [torch.float64] * 4
+    stats = {}
+    train(tiny_net(), tiny_batch(), TERMS, [dict(LBFGS, iters=50, **FAST)], None, 1, stats=stats)
+    assert stats["stopped_early_at"] == 4 and "switched_to_float64_at" not in stats
+
+
+def test_fallback_keeps_the_lbfgs_state(float64, monkeypatch):
+    real_step = torch.optim.LBFGS.step
+    log = []
+
+    def step(self, closure):
+        state = self.state[self._params[0]]
+        log.append((id(self), len(state.get("old_dirs", [])), state.get("n_iter", 0)))
+        return real_step(self, closure)
+    monkeypatch.setattr(torch.optim.LBFGS, "step", step)
+    real = trainer.loss_and_backward
+    dtypes = []
+
+    def spy(model, batch, terms, cfg):
+        dtypes.append(next(model.parameters()).dtype)
+        return real(model, batch, terms, cfg)
+    monkeypatch.setattr(trainer, "loss_and_backward", spy)
+    stats = {}
+    # stall_rtol 10: every window counts as a stall -> switch after step 4, stop after step 8
+    stage = dict(LBFGS, iters=20, stall_window=3, stall_rtol=10.0, eval_dtype="float32", stall_fallback="float64")
+    train(tiny_net(), tiny_batch(), TERMS, [STAGES[0], stage], None, 1, stats=stats)
+    assert stats["switched_to_float64_at"] == 4 and stats["stopped_early_at"] == 8
+    assert len({entry[0] for entry in log}) == 1                     # one optimiser object
+    assert log[4][1] >= log[3][1] > 0 and log[4][2] > log[3][2]       # history and counter carried on
+    lb = dtypes[STAGES[0]["iters"]:]
+    assert torch.float32 in lb and lb[-1] == torch.float64 and lb == sorted(lb, key=lambda d: d == torch.float64)
+
+
+def test_fallback_needs_float32_evaluations(float64):
+    for bad in (dict(LBFGS, stall_fallback="float64"), dict(LBFGS, eval_dtype="float32", stall_fallback="float16")):
+        with pytest.raises(ValueError, match="stall_fallback"):
+            train(tiny_net(), tiny_batch(), TERMS, [bad], None, 1)

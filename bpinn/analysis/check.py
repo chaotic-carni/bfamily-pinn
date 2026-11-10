@@ -25,6 +25,9 @@ Rules (RULES registry), each over the prediction's data table; `where` (a query)
 a rule looks at:
 - `all_lt` / `all_gt` {column, threshold}: every row's value below / above the threshold. The
   threshold is a number or an aggregate of rows {agg: mean|min|max|median, column, where}.
+- `all_ge` / `all_le` {column, threshold}: the same with $\geq$ / $\leq$.
+- `corr_ge` {x, y, threshold, [method: spearman|pearson], [where]}: the correlation of columns x
+  and y over the rows (Spearman rank correlation by default) $\geq$ threshold.
 - `mean_ratio_ge` {column, a, b, k}: mean over the rows of query a $\geq$ k $\times$ mean over b.
 - `monotone` {column, key, direction: increasing|decreasing, [order: ascending|descending],
   [average], [key_range], [per]}: strictly monotone over the key taken in `order`; average: mean
@@ -182,6 +185,25 @@ def all_lt(df, formats, column, threshold, where=None):
 @RULES.register("all_gt")
 def all_gt(df, formats, column, threshold, where=None):
     return _compare_all(df, formats, column, threshold, lambda a, b: a > b, ">", where)
+
+
+@RULES.register("all_ge")
+def all_ge(df, formats, column, threshold, where=None):
+    return _compare_all(df, formats, column, threshold, lambda a, b: a >= b, "$\\geq$", where)
+
+
+@RULES.register("all_le")
+def all_le(df, formats, column, threshold, where=None):
+    return _compare_all(df, formats, column, threshold, lambda a, b: a <= b, "$\\leq$", where)
+
+
+@RULES.register("corr_ge")
+def corr_ge(df, formats, x, y, threshold, method="spearman", where=None):
+    d = _rows(df, where)[[x, y]].dropna()
+    rho = d[x].corr(d[y], method=method) if len(d) > 1 else np.nan
+    lines = [f"threshold: {method} correlation of `{x}` and `{y}` $\\geq$ {threshold:g}",
+             f"correlation {fmt(rho, '.4f')} (n={len(d)})"]
+    return (None if np.isnan(rho) else bool(rho >= threshold)), None, lines
 
 
 @RULES.register("mean_ratio_ge")

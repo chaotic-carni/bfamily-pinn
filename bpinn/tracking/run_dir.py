@@ -2,12 +2,37 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pandas as pd
 import numpy as np
 import torch
 from omegaconf import OmegaConf
+
+
+CLAIM = ".run_claim"
+
+
+def claim_run_dir(run_dir):
+    """The folder this run writes to: run_dir itself if it holds a resume.pt (resuming) or is free,
+    else the first free run_dir_2, run_dir_3, ... A folder is free if it has no meta.json and this
+    process creates its CLAIM file (exclusive create, so two runs started in the same second by
+    separate processes never share a folder)."""
+    run_dir = Path(run_dir)
+    if (run_dir / "resume.pt").exists():
+        return run_dir
+    k = 1
+    while True:
+        folder = run_dir if k == 1 else run_dir.with_name(f"{run_dir.name}_{k}")
+        folder.mkdir(parents=True, exist_ok=True)
+        if not (folder / "meta.json").exists():
+            try:
+                os.close(os.open(folder / CLAIM, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                return folder
+            except FileExistsError:
+                pass
+        k += 1
 
 
 def save_config(cfg, run_dir):
