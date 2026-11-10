@@ -31,6 +31,14 @@ on the nodes $s_j=j\Delta$, $\Delta=T/$ut_nq, $k=\lfloor t/\Delta\rfloor$ in [0,
 (field_u, _ut_field). A time on a node $s_m$ (m = 0..ut_nq, T included) uses $k=m$, so $u_t=v(x,s_m)$
 there.
 
+With "ux" the network gives $w\approx u_x$ and
+$u(x,t)=\sum_{j<k}\tfrac{\Delta}{2}(w(y_j,t)+w(y_{j+1},t))+\tfrac{x-y_k}{2}(w(y_k,t)+w(x,t))$
+on the nodes $y_j=x_{min}+j\Delta$ of the training domain, $\Delta=(x_{max}-x_{min})/$ux_nq,
+$k=\lfloor (x-x_{min})/\Delta\rfloor$ in [0, ux_nq - 1] (batch keys ux_nq, ux_x_min, ux_x_max;
+field_u, _ux_field). An x on a node $y_m$ (m = 0..ux_nq, $x_{max}$ included) uses $k=m$, so
+$u(x_{min},t)=0$ exactly and $u_x=w(y_m,t)$ there. The points of a call are grouped by unique t: w is
+evaluated once on (unique t) x (nodes), summed cumulatively along x and gathered.
+
 Chunking (case key nl_chunk, batch key nl_chunk, default 0: one graph over the whole grid). With
 nl_chunk > 0, ch_nonlocal_residual (and every value of ch_nonlocal) evaluates $U=u$, $U_x$, $U_t$ in
 x-chunks of at most nl_chunk points, detached (nonlocal_fields), and training uses the exact
@@ -39,6 +47,11 @@ $U,U_x,U_t$ (for field_rep ut: $V=v$, $V_x$ at the nodes, then $U=u_0+AV$, $U_x=
 cumulative trapezoid sum $A$, $U_t=V$), makes them leaves and gets $g=\partial(wL_{nl})/\partial(\cdot)$ by
 autograd on these grid arrays; pass 2 recomputes the chunks with the graph and back-propagates
 $\sum(g_Uu+g_{U_x}u_x+g_{U_t}u_t)$ (or $\sum(g_Vv+g_{V_x}v_x)$) chunk by chunk into .grad.
+For field_rep ux every nl_x is a node (ux_nq a multiple of nl_nx - 1): pass 1 computes $W=w$ and
+$W_t$ at (nl_t) x (nodes), then on each time row $U=A_xW$, $U_x=W$, $U_t=A_xW_t$ ($A_x$ the cumulative
+trapezoid sum in x, taken at the nl_x nodes), so $g_W=A_x^\top g_U+g_{U_x}$, $g_{W_t}=A_x^\top g_{U_t}$
+by autograd; pass 2 back-propagates $\sum(g_Ww+g_{W_t}w_t)$ over node chunks. Evaluated without
+the two-pass gradient (nonlocal_fields), the ux representation is chunked over times, not x.
 """
 
 import math
@@ -61,6 +74,8 @@ def field_u(model, x, t, batch):
     """
     if batch.get("field_rep", "u") == "ut":
         return _ut_field(model, x, t, batch)
+    if batch.get("field_rep", "u") == "ux":
+        return _ux_field(model, x, t, batch)
     inputs = torch.cat([(x - batch["x_shift"]) / batch["x_scale"], t / batch["t_max"]], dim=1)
     raw = model(inputs)
     if not batch.get("hard_ic", False):
@@ -75,6 +90,31 @@ UT_CHUNK = 200_000  # most network points per pass of the u_t representation whe
 def ut_rep(batch):
     """True if the batch's network predicts u_t (case field_rep: ut)."""
     return batch is not None and batch.get("field_rep", "u") == "ut"
+
+
+def ux_rep(batch):
+    """True if the batch's network predicts u_x (case field_rep: ux)."""
+    return batch is not None and batch.get("field_rep", "u") == "ux"
+
+
+def grid_rep(batch):
+    """True for the representations that rebuild u from node values (field_rep ut or ux), which
+    are evaluated on whole grids with field_u_grid."""
+    return ut_rep(batch) or ux_rep(batch)
+
+
+def nodes_per_time(batch):
+    """Network points the ux representation adds per distinct time (its node values), else 0."""
+    return int(batch["ux_nq"]) + 1 if ux_rep(batch) else 0
+
+
+def ux_nodes(batch, dtype, device):
+    r"""The x nodes $y_j=x_{min}+j\Delta$, j = 0..ux_nq, of the ux representation ($y_N=x_{max}$),
+    computed in float64."""
+    nq, a, b = int(batch["ux_nq"]), batch["ux_x_min"], batch["ux_x_max"]
+    y = a + torch.arange(nq + 1, dtype=torch.float64) * ((b - a) / nq)
+    y[-1] = b
+    return y.to(dtype=dtype, device=device)
 
 
 def ut_node_index(t, nq, t_max):
@@ -162,14 +202,81 @@ def _ut_field(model, x, t, batch):
     return u0 + c + 0.5 * (t - s[k].unsqueeze(1)) * (v + w)
 
 
+def _ux_field(model, x, t, batch):
+    r"""u of the u_x representation (module docstring) at the points (x, t).
+
+    Points are grouped by unique t: w is evaluated once on (unique t) x (nodes $y_0..y_K$, K the
+    largest node index needed) and its cumulative trapezoid sum along x is gathered per point. The
+    step from $y_k$ to x needs w(x, t) at each point off the nodes; on a node, the node value is
+    used ($u_x=w(y_k,t)$ there).
+
+    Derivatives in t: a point whose t is shared with others gets the node part as a first-order
+    expansion around the group's first point (node values and their t-derivatives), so u, $u_t$ and
+    every x-derivative are exact there (the node part does not depend on x); higher t-derivatives
+    are exact only at unshared t. Without autograd (torch.no_grad) the node grid is evaluated in
+    chunks.
+    """
+    nq, a, b = int(batch["ux_nq"]), batch["ux_x_min"], batch["ux_x_max"]
+    delta = (b - a) / nq
+    k, at_node = ut_node_index(x - a, nq, b - a)
+    tu, inv = torch.unique(t.detach()[:, 0], return_inverse=True)
+    n_u = len(tu)
+    first = torch.full((n_u,), len(t), dtype=torch.long, device=t.device)
+    first = first.scatter_reduce(0, inv, torch.arange(len(t), device=t.device), reduce="amin")
+    tr = t[first]                                            # (n_u, 1), in the graph
+    n_nodes = int(k.max()) + 1
+    y = ux_nodes(batch, x.dtype, x.device)[:n_nodes]
+    grad = torch.is_grad_enabled()
+    jet = grad and t.requires_grad and n_u < len(t)
+
+    def w_net(xx, tt):
+        return model(torch.cat([(xx - batch["x_shift"]) / batch["x_scale"], tt / batch["t_max"]], dim=1))
+
+    def nodes(rows):
+        T = tr[rows].expand(-1, n_nodes).reshape(-1, 1)
+        X = y.repeat(len(T) // n_nodes).reshape(-1, 1)
+        W = w_net(X, T).reshape(-1, n_nodes)
+        if not jet:
+            return W, None
+        W_t = torch.autograd.grad(W.sum(), T, create_graph=True)[0].reshape(-1, n_nodes)
+        return W, W_t
+
+    if grad:
+        W, W_t = nodes(slice(None))
+    else:
+        step = max(1, UT_CHUNK // n_nodes)
+        W = torch.cat([nodes(slice(i, i + step))[0] for i in range(0, n_u, step)])
+        W_t = None
+    C = trapezoid_cumsum(W, delta)
+    c, wk = C[inv, k].unsqueeze(1), W[inv, k].unsqueeze(1)
+    if jet:
+        d = t - tr[inv]                                      # zero, carries the derivative in t
+        C_t = trapezoid_cumsum(W_t, delta)
+        c = c + d * C_t[inv, k].unsqueeze(1)
+        wk = wk + d * W_t[inv, k].unsqueeze(1)
+    w = wk
+    off = torch.nonzero(~at_node)[:, 0]
+    if len(off) > 0:
+        if grad:
+            w_off = w_net(x[off], t[off])
+        else:
+            w_off = torch.cat([w_net(x[off[i:i + UT_CHUNK]], t[off[i:i + UT_CHUNK]])
+                               for i in range(0, len(off), UT_CHUNK)])
+        w = wk.index_put((off,), w_off)
+    return c + 0.5 * (x - y[k].unsqueeze(1)) * (wk + w)
+
+
 def field_u_grid(model, x, times, batch, with_ux=False, chunk=UT_CHUNK):
     """u (and u_x by autograd if with_ux) of the network on the grid x (m,) at each time of
     times: detached (len(times), m) tensors (u_x None without with_ux). The points go to field_u
     in x-chunks covering all times, so the u_t representation evaluates its node grid once per
-    chunk instead of once per time."""
+    chunk instead of once per time. The u_x representation is chunked over times instead (its node
+    values are per time), each chunk covering all x."""
     x = x.reshape(-1)
     times = torch.as_tensor(times, dtype=x.dtype, device=x.device).reshape(-1)
     n_t, m = len(times), len(x)
+    if ux_rep(batch):
+        return _field_u_grid_by_time(model, x, times, batch, with_ux, chunk)
     per_x = n_t + (int(batch["ut_nq"]) + 1 if ut_rep(batch) else 0)
     step = max(1, chunk // per_x)
     us, uxs = [], []
@@ -187,6 +294,28 @@ def field_u_grid(model, x, times, batch, with_ux=False, chunk=UT_CHUNK):
                 u = field_u(model, xx, tt, batch)
         us.append(u.detach().reshape(n_t, -1))
     return torch.cat(us, dim=1), (torch.cat(uxs, dim=1) if with_ux else None)
+
+
+def _field_u_grid_by_time(model, x, times, batch, with_ux, chunk):
+    """field_u_grid in chunks of times (each chunk: all x at those times, about `chunk` points
+    including the node values)."""
+    n_t, m = len(times), len(x)
+    step = max(1, chunk // (m + nodes_per_time(batch)))
+    us, uxs = [], []
+    for i in range(0, n_t, step):
+        tc = times[i:i + step]
+        xx = x.repeat(len(tc)).reshape(-1, 1)
+        tt = tc.repeat_interleave(m).reshape(-1, 1)
+        if with_ux:
+            xx.requires_grad_(True)
+            u = field_u(model, xx, tt, batch)
+            ux = torch.autograd.grad(u.sum(), xx)[0]
+            uxs.append(ux.detach().reshape(len(tc), m))
+        else:
+            with torch.no_grad():
+                u = field_u(model, xx, tt, batch)
+        us.append(u.detach().reshape(len(tc), m))
+    return torch.cat(us), (torch.cat(uxs) if with_ux else None)
 
 
 def ch_residual(u, u_t, u_x, u_xx, u_xxx, u_xxt):
@@ -272,11 +401,31 @@ def _nl_points(batch, a, b):
     return x, t
 
 
+def _nl_points_t(batch, a, b):
+    """Points (x, t) of the nl_t rows [a, b) at all nl_x, time-major, with requires_grad."""
+    nx = batch["nl_x"].shape[0]
+    x = batch["nl_x"][:, 0].detach().repeat(b - a).reshape(-1, 1).clone().requires_grad_(True)
+    t = batch["nl_t"][a:b, 0].detach().repeat_interleave(nx).reshape(-1, 1).clone().requires_grad_(True)
+    return x, t
+
+
 def nonlocal_fields(u_fn, batch, chunk):
     """U = u, U_x, U_t of a field on the nonlocal grid, (len(nl_t), len(nl_x)) each, detached,
-    evaluated in x-chunks (_nl_x_chunks) with autograd per chunk."""
+    evaluated in x-chunks (_nl_x_chunks) with autograd per chunk; for the u_x representation in
+    chunks of times (all nl_x and the node values, about `chunk` points each)."""
     nt = batch["nl_t"].shape[0]
     out = [[], [], []]
+    if ux_rep(batch):
+        nx = batch["nl_x"].shape[0]
+        step = max(1, chunk // (nx + nodes_per_time(batch)))
+        for a in range(0, nt, step):
+            b = min(a + step, nt)
+            x, t = _nl_points_t(batch, a, b)
+            u = u_fn(x, t)
+            u_x, u_t = torch.autograd.grad(u.sum(), (x, t))
+            for lst, arr in zip(out, (u, u_x, u_t)):
+                lst.append(arr.detach().reshape(b - a, nx))
+        return tuple(torch.cat(lst, dim=0) for lst in out)
     for a, b in _nl_x_chunks(batch, chunk):
         x, t = _nl_points(batch, a, b)
         u = u_fn(x, t)
@@ -393,6 +542,43 @@ def _ut_grid_from_nodes(V, V_x, batch):
     return U, U_x, U_t
 
 
+def _ux_node_values(model, batch, chunk, gW=None, gWt=None):
+    """Pass 1 (gW None): w and w_t at (nl_t) x (ux nodes), detached, (len(nl_t), ux_nq + 1) each.
+    Pass 2: back-propagate sum(gW w + gWt w_t) chunk by chunk into the parameters' .grad."""
+    ts = batch["nl_t"][:, 0].detach()
+    y = ux_nodes(batch, ts.dtype, ts.device)
+    shape = (len(ts), len(y))
+    X, T = y.repeat(len(ts)), ts.repeat_interleave(len(y))
+    gW = gW.reshape(-1, 1) if gW is not None else None
+    gWt = gWt.reshape(-1, 1) if gWt is not None else None
+    ws, wts = [], []
+    for a in range(0, len(X), chunk):
+        t = T[a:a + chunk].reshape(-1, 1).clone().requires_grad_(True)
+        w = ut_network(model, X[a:a + chunk].reshape(-1, 1), t, batch)
+        w_t = torch.autograd.grad(w.sum(), t, create_graph=gW is not None)[0]
+        if gW is None:
+            ws.append(w.detach())
+            wts.append(w_t.detach())
+        else:
+            torch.autograd.backward((gW[a:a + chunk] * w + gWt[a:a + chunk] * w_t).sum())
+    if gW is None:
+        return torch.cat(ws).reshape(shape), torch.cat(wts).reshape(shape)
+    return None
+
+
+def _ux_grid_from_nodes(W, W_t, batch):
+    r"""U, U_x, U_t on the nonlocal grid from the node arrays (every nl_x on a node):
+    $U=A_xW$, $U_x=W$, $U_t=A_xW_t$ at the nl_x nodes, with $A_x$ the cumulative trapezoid sum (float64)."""
+    nq, a, b = int(batch["ux_nq"]), batch["ux_x_min"], batch["ux_x_max"]
+    k, at_node = ut_node_index(batch["nl_x"][:, 0] - a, nq, b - a)
+    if not bool(at_node.all()):
+        raise ValueError("the two-pass gradient of field_rep ux needs every nl_x on a node "
+                         "(ux_nq a multiple of nl_nx - 1)")
+    delta = (b - a) / nq
+    C, C_t = trapezoid_cumsum(W, delta), trapezoid_cumsum(W_t, delta)
+    return C[:, k], W[:, k], C_t[:, k]
+
+
 def _mean_sq(R):
     return (R.to(torch.float64) ** 2).mean()
 
@@ -401,6 +587,14 @@ def ch_nonlocal_two_pass(model, batch, cfg, weight):
     """Exact gradient of weight * ch_nonlocal in two passes (module docstring), accumulated into the
     parameters' .grad; returns the unweighted loss value (detached, float64)."""
     chunk = nl_chunk(batch)
+    if ux_rep(batch):
+        W, W_t = _ux_node_values(model, batch, chunk)
+        W.requires_grad_(True)
+        W_t.requires_grad_(True)
+        loss = _mean_sq(nonlocal_residual_of(*_ux_grid_from_nodes(W, W_t, batch), batch))
+        gW, gWt = torch.autograd.grad(weight * loss, (W, W_t))
+        _ux_node_values(model, batch, chunk, gW, gWt)
+        return loss.detach()
     if ut_rep(batch):
         V, V_x = _node_values(model, batch, chunk)
         V.requires_grad_(True)

@@ -16,7 +16,9 @@ REPO = Path(__file__).resolve().parent.parent
 TERMS = [{"name": "ch_nonlocal", "weight": 2.5}, {"name": "ch_ic", "weight": 1.0}, {"name": "ch_bc", "weight": 1.0}]
 U_REP = {"nl_nt": 6}                                                         # 6 x 81 = 486 grid points
 UT_REP = {"field_rep": "ut", "ut_nq": 20, "nl_times": "uniform", "nl_nt": 21}  # 81 x 21 = 1701 node points
-CHUNKS = {"u": (U_REP, [100, 486, 30]), "ut": (UT_REP, [100, 1701, 500])}   # 100 divides neither
+UX_REP = {"field_rep": "ux", "ux_nq": 160, "nl_nt": 6}                       # 6 x 161 = 966 node points
+CHUNKS = {"u": (U_REP, [100, 486, 30]), "ut": (UT_REP, [100, 1701, 500]),
+          "ux": (UX_REP, [100, 966, 500])}                                     # 100 divides none
 
 
 @pytest.fixture
@@ -48,7 +50,7 @@ def rel(a, b):
     return ((a - b).abs().max() / b.abs().max()).item()
 
 
-@pytest.mark.parametrize("rep", ["u", "ut"])
+@pytest.mark.parametrize("rep", ["u", "ut", "ux"])
 def test_two_pass_gradient_equals_the_single_graph(float64, rep):
     extra, chunks = CHUNKS[rep]
     for terms in (TERMS, TERMS[:1]):
@@ -60,7 +62,7 @@ def test_two_pass_gradient_equals_the_single_graph(float64, rep):
             assert parts["ch_nonlocal"] == pytest.approx(parts0["ch_nonlocal"], rel=1e-14, abs=0)
 
 
-@pytest.mark.parametrize("rep", ["u", "ut"])
+@pytest.mark.parametrize("rep", ["u", "ut", "ux"])
 def test_training_with_chunks_equals_training_without(float64, rep):
     extra, chunks = CHUNKS[rep]
     stages = [{"name": "adam", "iters": 20, "lr": 1e-3},
@@ -74,7 +76,8 @@ def test_training_with_chunks_equals_training_without(float64, rep):
     assert [r["total"] for r in hb] == pytest.approx([r["total"] for r in ha], rel=1e-10)
 
 
-@pytest.mark.parametrize("extra", [U_REP, UT_REP, {**UT_REP, "nl_times": "random", "nl_nt": 7}])
+@pytest.mark.parametrize("extra", [U_REP, UT_REP, {**UT_REP, "nl_times": "random", "nl_nt": 7}, UX_REP,
+                                   {**UX_REP, "nl_times": "uniform", "nl_nt": 9}])
 def test_chunked_evaluation_equals_the_single_graph(float64, extra):
     model = net(2)
     b0, b1 = batch_of(extra, 0), batch_of(extra, 150)

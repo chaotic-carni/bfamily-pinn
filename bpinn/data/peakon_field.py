@@ -11,14 +11,16 @@ methods land in the same family and can be compared case by case. Extra keys:
     hard_ic: false  # true: u = u0(x) + (t/T) N(x, t), initial condition built in (same as ODE-PINN)
     n_data: 0       # > 0: add x_d, t_d, u_d, supervised points from the exact reference (term field_data)
     nl_times: random  # times of the nonlocal term: random (seed col_seed + 1) or uniform (0 and T included)
-    field_rep: u    # ut: the network predicts u_t, u rebuilt by the trapezoid rule on ut_nq steps
+    field_rep: u    # ut: the network predicts u_t, u rebuilt by the trapezoid rule on ut_nq steps;
+                    # ux: the network predicts u_x, u rebuilt from x_min by the trapezoid rule on ux_nq
+                    # x steps over the training domain (ux_nq a multiple of nl_nx - 1)
 """
 
 import numpy as np
 import torch
 
 from bpinn.data.registry import CASES, EVALUATORS, TRACKERS
-from bpinn.losses.ch_field import field_u, field_u_grid, nonlocal_weights, ut_rep
+from bpinn.losses.ch_field import field_u, field_u_grid, grid_rep, nonlocal_weights
 from bpinn.physics.peakons import u_from_peakons
 from bpinn.reference.rk_solver import solve_peakons
 
@@ -101,8 +103,16 @@ def peakon_field_case(case_cfg, device):
         if chunk > 0:
             batch["nl_chunk"] = chunk
     rep = case_cfg.get("field_rep", "u")
-    if rep not in ("u", "ut"):
-        raise ValueError(f"field_rep must be u or ut, not {rep}")
+    if rep not in ("u", "ut", "ux"):
+        raise ValueError(f"field_rep must be u, ut or ux, not {rep}")
+    if rep == "ux":
+        if batch["hard_ic"]:
+            raise ValueError("field_rep ux takes the initial condition as a loss term; hard_ic must be false")
+        nq = int(case_cfg.ux_nq)
+        if case_cfg.get("nl_nt", 0) > 0 and nq % (int(case_cfg.nl_nx) - 1) != 0:
+            raise ValueError(f"field_rep ux needs ux_nq to be a multiple of nl_nx - 1 (ux_nq {nq}, "
+                             f"nl_nx {case_cfg.nl_nx}), so every nonlocal grid point is a node")
+        batch.update({"field_rep": "ux", "ux_nq": nq, "ux_x_min": x_min, "ux_x_max": x_max})
     if rep == "ut":
         if batch["hard_ic"]:
             raise ValueError("field_rep ut has the initial condition built in; hard_ic must be false")
@@ -191,9 +201,9 @@ def peakon_field_eval(model, case_cfg, device):
 
     def net(x_grid):
         """u and u_x of the network on x_grid for every evaluation time: (T, m) each, in chunks
-        of at most EVAL_CHUNK points (autograd per chunk) to bound memory. The u_t representation
-        evaluates the grid with field_u_grid (node values once per x-chunk)."""
-        if ut_rep(batch):
+        of at most EVAL_CHUNK points (autograd per chunk) to bound memory. The u_t and u_x
+        representations evaluate the grid with field_u_grid (node values once per chunk)."""
+        if grid_rep(batch):
             u, u_x = field_u_grid(model, torch.as_tensor(x_grid, dtype=dtype, device=device), t_eval,
                                   batch, with_ux=True)
             return u.double().cpu(), u_x.double().cpu()

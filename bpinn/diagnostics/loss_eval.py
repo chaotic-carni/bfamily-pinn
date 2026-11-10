@@ -7,9 +7,10 @@ field-level functions, so the formulas exist once.
 import numpy as np
 import torch
 
-from bpinn.losses.ch_field import FIELD_TERMS, ch_residual_of_field, field_u, ut_rep
+from bpinn.losses.ch_field import FIELD_TERMS, ch_residual_of_field, field_u, nodes_per_time, ut_rep, ux_rep
 
 PDE_CHUNK = 64  # collocation points per pass of ch_pde for the u_t representation
+PDE_NODES = 40_000  # most node values per pass of ch_pde for the u_x representation
 
 
 def _grad_col(a, like):
@@ -20,12 +21,15 @@ def loss_terms_of_field(u_fn, batch, terms):
     """Loss terms of a field on a case batch. terms: list of {name, weight} as in a loss config.
     Returns {name: unweighted value, ..., "total": weighted sum} as floats. With the u_t
     representation, ch_pde is evaluated PDE_CHUNK points at a time (each point needs its own node
-    values, with third derivatives)."""
+    values, with third derivatives); with the u_x representation, PDE_NODES // (ux_nq + 1) points at
+    a time (each point has its own t, so its own row of node values)."""
     out = {}
     total = 0.0
     for term in terms:
         if term["name"] == "ch_pde" and ut_rep(batch):
             value = _ch_pde_chunked(u_fn, batch)
+        elif term["name"] == "ch_pde" and ux_rep(batch):
+            value = _ch_pde_chunked(u_fn, batch, max(1, PDE_NODES // nodes_per_time(batch)))
         else:
             value = FIELD_TERMS[term["name"]](u_fn, batch)
         out[term["name"]] = value.item()

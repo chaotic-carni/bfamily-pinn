@@ -6,16 +6,16 @@ import numpy as np
 import torch
 
 from bpinn.diagnostics.loss_eval import as_field
-from bpinn.losses.ch_field import field_u_grid, ut_rep
+from bpinn.losses.ch_field import field_u_grid, grid_rep
 
 
 def conserved_quantities(model_or_field, batch, t_grid, x_min, x_max, n=8001):
     """Arrays M(t), E(t) at each time of t_grid by the trapezoid rule on a uniform grid of n
-    points over [x_min, x_max], with u_x by autograd. A network needs the case batch; with the u_t
+    points over [x_min, x_max], with u_x by autograd. A network needs the case batch; with the u_t or u_x
     representation it is evaluated on the whole grid at once (field_u_grid)."""
     u_fn, dtype, device = as_field(model_or_field, batch)
     xs = torch.linspace(x_min, x_max, n, dtype=dtype, device=device)
-    if isinstance(model_or_field, torch.nn.Module) and ut_rep(batch):
+    if isinstance(model_or_field, torch.nn.Module) and grid_rep(batch):
         u, u_x = field_u_grid(model_or_field, xs, t_grid, batch, with_ux=True)
         M = torch.trapezoid(u, xs, dim=1)
         E = torch.trapezoid(u**2 + u_x**2, xs, dim=1)

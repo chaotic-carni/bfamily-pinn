@@ -40,8 +40,8 @@ from bpinn.diagnostics.fields import reference_network
 from bpinn.diagnostics.loss_compare import case_config, repo_relative, u_at_time
 from bpinn.diagnostics.loss_eval import as_field, loss_terms_of_field, peak_position
 from bpinn.diagnostics.trajectory import peak_trajectory, peaks_trajectory
-from bpinn.losses.ch_field import (ch_nonlocal_residual, model_field, trapezoid_cumsum, ut_node_index,
-                                   ut_rep)
+from bpinn.losses.ch_field import (ch_nonlocal_residual, grid_rep, model_field, nodes_per_time,
+                                   trapezoid_cumsum, ut_node_index, ut_rep)
 from bpinn.physics.norms import h1_norm_sq
 from bpinn.physics.peakons import u_from_peakons
 from bpinn.reference.rk_solver import solve_peakons
@@ -443,6 +443,111 @@ def ut_reconstruction(ctx, nq):
         out[f"rec_rel_l2_nq{n}"] = (torch.linalg.norm(rec - u) / torch.linalg.norm(u)).item()
         out[f"rec_max_nq{n}"] = (rec - u).abs().max().item()
     return out
+
+
+def _u_and_ux(ctx, x, times, extra=0):
+    """u and u_x (autograd) of the run's field at x (m,) for each of times: (len(times), m) float64
+    CPU arrays each, time-major in chunks of about EVAL_CHUNK points (`extra` network points per time
+    added to the count, e.g. node values)."""
+    u_fn, dtype, device = as_field(ctx.model, ctx.batch)
+    m = len(x)
+    step = max(1, EVAL_CHUNK // (m + extra))
+    xs = torch.as_tensor(np.asarray(x, dtype=float), dtype=dtype, device=device)
+    us, uxs = [], []
+    for i in range(0, len(times), step):
+        tc = torch.as_tensor(np.asarray(times[i:i + step], dtype=float), dtype=dtype, device=device)
+        xx = xs.repeat(len(tc)).reshape(-1, 1).clone().requires_grad_(True)
+        u = u_fn(xx, tc.repeat_interleave(m).reshape(-1, 1))
+        u_x = torch.autograd.grad(u.sum(), xx)[0]
+        us.append(u.detach().double().cpu().reshape(len(tc), m))
+        uxs.append(u_x.detach().double().cpu().reshape(len(tc), m))
+    return torch.cat(us), torch.cat(uxs)
+
+
+@MEASURES.register("ux_reconstruction")
+def ux_reconstruction(ctx, nq):
+    r"""How well the trapezoid rule of the u_x representation rebuilds a network that predicts u
+    (field_rep u) or a reference row. For each n in nq: $w=\partial_x u$ by autograd at the nodes
+    $y_j=x_{min}+j(x_{max}-x_{min})/n$ of the training domain and on the evaluator's x grid, at the
+    evaluator times; $\tilde u$ = the cumulative trapezoid sum of the representation
+    (bpinn/losses/ch_field.py) from $\tilde u(x_{min},t)=0$ on the evaluator's (t, x) grid, and
+    rec_rel_l2_nq{n} $=\|\tilde u-u\|/\|u\|$ over all evaluator times, rec_max_nq{n} $=\max|\tilde u-u|$."""
+    if grid_rep(ctx.batch):
+        raise ValueError("ux_reconstruction is for a network that predicts u (field_rep u)")
+    x = eval_x_grid(ctx.cfg)
+    t_eval = np.linspace(0.0, ctx.T, int(ctx.cfg.n_eval))
+    a, b = ctx.domain
+    u, w_eval = _u_and_ux(ctx, x, t_eval)
+    out = {}
+    for n in nq:
+        n = int(n)
+        delta = (b - a) / n
+        y = a + np.arange(n + 1) * delta
+        y[-1] = b
+        _, W = _u_and_ux(ctx, y, t_eval)                     # (len(t_eval), n + 1)
+        C = trapezoid_cumsum(W, delta)
+        k, at_node = ut_node_index(torch.from_numpy(x - a), n, b - a)
+        w = torch.where(at_node[None, :], W[:, k], w_eval)
+        rec = C[:, k] + 0.5 * torch.from_numpy(x - y[k.numpy()])[None, :] * (W[:, k] + w)
+        out[f"rec_rel_l2_nq{n}"] = (torch.linalg.norm(rec - u) / torch.linalg.norm(u)).item()
+        out[f"rec_max_nq{n}"] = (rec - u).abs().max().item()
+    return out
+
+
+@MEASURES.register("right_end")
+def right_end(ctx, column="right_end"):
+    r"""$\max_t|u(x_{max},t)|$ over the grid times, $x_{max}$ the right end of the training domain
+    (the boundary condition there)."""
+    u_fn, dtype, device = as_field(ctx.model, ctx.batch)
+    t = torch.as_tensor(ctx.t, dtype=dtype, device=device).reshape(-1, 1)
+    x = torch.full_like(t, ctx.domain[1])
+    with torch.no_grad():
+        u = torch.cat([u_fn(x[i:i + EVAL_CHUNK], t[i:i + EVAL_CHUNK]).double().cpu()
+                       for i in range(0, len(t), EVAL_CHUNK)])
+    return {column: u.abs().max().item()}
+
+
+@MEASURES.register("crest_sharpness")
+def crest_sharpness(ctx, delta=0.05, t0=0.5, column="jump"):
+    r"""Jump of $u_x$ across each tracked crest (peak_trajectory / peaks_trajectory before it),
+    $u_x(\hat q_i-\delta,t)-u_x(\hat q_i+\delta,t)$ (autograd), against the exact $2p_i(t)$ of the RK
+    reference (crests and reference peakons both left to right). Long columns {column}{i} (measured),
+    {column}{i}_ex ($2p_i$) and {column}_ratio (measured / exact for the tallest crest, the one with
+    the largest exact $p_i(t)$); NaN at times where a crest is missing. Scalars: jump_ratio_mean, the
+    mean of {column}_ratio over the grid times in $[t_0,T]$ (NaN times left out), and jump_ratio_n,
+    the number of times averaged. The exact field gives a ratio slightly below 1 ($\approx e^{-\delta}$)."""
+    q, _ = _need_traj(ctx)
+    ref = solve_peakons(list(ctx.cfg.q0), list(ctx.cfg.p0), ctx.t, b=float(ctx.cfg.b))
+    order = np.argsort(ref.q, axis=1)
+    p = np.take_along_axis(ref.p, order, axis=1)
+    if p.shape[1] != q.shape[1]:
+        raise ValueError(f"crest_sharpness needs a trajectory of {p.shape[1]} crests, not {q.shape[1]}")
+    n_t, n_c = q.shape
+    missing = np.isnan(q).any(1)
+    qq = np.where(missing[:, None], 0.0, q)
+    pts = np.stack([qq - delta, qq + delta], axis=2).reshape(n_t, 2 * n_c)
+    u_fn, dtype, device = as_field(ctx.model, ctx.batch)
+    extra = nodes_per_time(ctx.batch) if ctx.batch is not None else 0
+    step = max(1, EVAL_CHUNK // (2 * n_c + extra))
+    ux = []
+    for i in range(0, n_t, step):
+        xx = torch.as_tensor(pts[i:i + step], dtype=dtype, device=device).reshape(-1, 1).requires_grad_(True)
+        tt = torch.as_tensor(np.repeat(ctx.t[i:i + step], 2 * n_c), dtype=dtype, device=device).reshape(-1, 1)
+        u = u_fn(xx, tt)
+        ux.append(torch.autograd.grad(u.sum(), xx)[0].detach().double().cpu().numpy().reshape(-1, n_c, 2))
+    ux = np.concatenate(ux)
+    jump = ux[:, :, 0] - ux[:, :, 1]
+    jump[missing] = np.nan
+    exact = 2.0 * p
+    tall = np.argmax(p, axis=1)
+    ratio = jump[np.arange(n_t), tall] / exact[np.arange(n_t), tall]
+    for i in range(n_c):
+        ctx.long[f"{column}{i + 1}"] = jump[:, i]
+        ctx.long[f"{column}{i + 1}_ex"] = exact[:, i]
+    ctx.long[f"{column}_ratio"] = ratio
+    window = (ctx.t >= ctx.time(t0) - 1e-9 * ctx.T) & ~np.isnan(ratio)
+    return {"jump_ratio_mean": float(ratio[window].mean()) if window.any() else np.nan,
+            "jump_ratio_n": int(window.sum())}
 
 
 @MEASURES.register("training_curves")

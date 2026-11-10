@@ -5,13 +5,13 @@ import numpy as np
 import torch
 
 from bpinn.diagnostics.loss_eval import as_field
-from bpinn.losses.ch_field import field_u_grid, ut_rep
+from bpinn.losses.ch_field import field_u_grid, grid_rep
 
 
 def _rows(model, batch, u_fn, x, times):
-    """u(., t) on x (n, 1) for each time, in order. A network with the u_t representation is
+    """u(., t) on x (n, 1) for each time, in order. A network with the u_t or u_x representation is
     evaluated on the whole grid at once (field_u_grid); otherwise one time at a time."""
-    if isinstance(model, torch.nn.Module) and ut_rep(batch):
+    if isinstance(model, torch.nn.Module) and grid_rep(batch):
         yield from field_u_grid(model, x, times, batch)[0]
         return
     with torch.no_grad():
