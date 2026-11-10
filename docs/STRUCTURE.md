@@ -70,7 +70,8 @@ bfamily-pinn/
 │   ├── E10_ut_representation/    predicting u_t (exact IC) vs u on the same uniform nonlocal times, and IC weight 10; T0 time-step check (same layout as E01)
 │   ├── R03_local_runs/           validation V1 of mixed precision: the E07 soft runs with precision=mixed (same layout as E01)
 │   ├── E11_ic_crests/            IC points clustered at the initial crests, or 4000 uniform IC points, vs the E10 u control; T11a ch_ic per IC layout (same layout as E01)
-│   └── R05_lbfgs/                L-BFGS options benchmark (stall stop, no line search, float32 evaluation, history 20) from Adam-only checkpoints, nl_chunk and parallel throughput; bench.py does the throughput runs and the decision (same layout as E01)
+│   ├── R05_lbfgs/                L-BFGS options benchmark (stall stop, no line search, float32 evaluation, history 20) from Adam-only checkpoints, nl_chunk and parallel throughput; bench.py does the throughput runs and the decision (same layout as E01)
+│   └── E12_ux_representation/    the network predicts u_x (u rebuilt by integration in x) vs a u control (rule D3); T0 x-step check (rule D2) and crest sharpness (same layout as E01)
 ├── reports/holden_raynaud/       summary tables and figures of the holden_raynaud family
 ├── tests/                        pytest suite (section 10)
 └── docs/STRUCTURE.md             this document
@@ -697,6 +698,9 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 ---
 
 ## Changelog
+
+**2026-11-10: E12: spec and plan (pending R05 and T0 choices)**
+- `experiments/E12_ux_representation/`: `PLAN.md` (brief sections 0, 4 and 5, implementation notes; the D2 / D3 / jobs choices are appended by the queued chain after T0) and `spec.yaml` (T0 `ux_reconstruction` step, 12 runs with `optim=peakon_fast` including the control arm marked `# D3 control arm`, E11 measurements plus `right_end` and `crest_sharpness`, crest sharpness of the exact field, `E10-u-*` and `E11-crest-*`, predictions P18a–P18e; the line marked `# D2` carries the chosen x step).
 
 **2026-11-10: E12: u_x representation (integration in x), two-pass gradient support, measure, configs, tests**
 - Case key `field_rep: ux` of `peakon_field` with `ux_nq` (section 6, "The $u_x$ representation"): the network predicts $w\approx u_x$ and `field_u` rebuilds $u$ by the cumulative trapezoid rule in $x$ from $x_{\min}$ (`_ux_field`, `ux_nodes`), grouped by unique $t$; `ux_nq` must be a multiple of `nl_nx - 1`; `hard_ic` must be false. Defaults unchanged.
