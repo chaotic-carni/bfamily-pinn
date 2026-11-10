@@ -1,0 +1,3 @@
+group,arm,run_name,run,rel_l2_u,loss_total,stopped_early_at,switched_to_float64_at,lbfgs_function_evals,wall_s
+E12b-check-u-p2,rerun,E12b-check-u-p2 s0,runs/failure_study/2026-11-10_20-54-53_mlp_peakon2_s0,0.14924867029943,4.756229938878736e-06,,,4580,1379.1399916150258
+E12-u-p2,original,E12-u-p2 s0,runs/failure_study/2026-11-10_10-48-19_mlp_peakon2_s0,0.14924867029943,4.756229938878736e-06,,,4580,1833.6841112220136

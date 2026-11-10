@@ -1,0 +1,8 @@
+group,run_name,run,wall_s
+E12b-ux-p1h,E12b-ux-p1h s0,runs/failure_study/2026-11-10_15-13-07_mlp_peakon1p2_s0,3161.073816754011
+E12b-ux-p1h,E12b-ux-p1h s1,runs/failure_study/2026-11-10_17-24-03_mlp_peakon1p2_s1,3036.0579961900075
+E12b-ux-p1h,E12b-ux-p1h s2,runs/failure_study/2026-11-10_19-09-58_mlp_peakon1p2_s2,1983.7723666279926
+E12b-u-p1h,E12b-u-p1h s0,runs/failure_study/2026-11-10_16-06-03_mlp_peakon1p2_s0,4659.633339940017
+E12b-u-p1h,E12b-u-p1h s1,runs/failure_study/2026-11-10_18-14-59_mlp_peakon1p2_s1,3280.7636862280197
+E12b-u-p1h,E12b-u-p1h s2,runs/failure_study/2026-11-10_19-43-16_mlp_peakon1p2_s2,4283.428140263015
+E12b-check-u-p2,E12b-check-u-p2 s0,runs/failure_study/2026-11-10_20-54-53_mlp_peakon2_s0,1379.1399916150258
