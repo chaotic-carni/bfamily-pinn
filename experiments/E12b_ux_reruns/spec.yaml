@@ -1,0 +1,209 @@
+# E12b: the six E12 one-peak runs again with the stall fallback (optim=peakon_fast2, brief R06), and
+# one never-stalled two-peak run as a check. Plan and thresholds: PLAN.md.
+# Run: python -m bpinn.sweep experiments/E12b_ux_reruns/spec.yaml --jobs 1
+name: E12b
+title: E12b results
+# the E12 settings (read from E12-u-p1h s0's config.yaml), optimiser peakon_fast2
+common: [family=failure_study, model=field_mlp, optim=peakon_fast2, dtype=float64, device=cuda, eval_every=100, precision=mixed,
+         ++case.nl_chunk=120000, device_mem_fraction=0.85, ckpt_every=250]
+
+steps:
+  # order: ux, u for seed 0, then seed 1, then seed 2; then the check run
+  - {type: run, matrix: {k: [0]}, run_name: "E12b-ux-p1h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl_dense_iccrest_ux, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [0]}, run_name: "E12b-u-p1h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl_dense_iccrest, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [1]}, run_name: "E12b-ux-p1h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl_dense_iccrest_ux, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [1]}, run_name: "E12b-u-p1h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl_dense_iccrest, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [2]}, run_name: "E12b-ux-p1h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl_dense_iccrest_ux, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [2]}, run_name: "E12b-u-p1h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl_dense_iccrest, loss=ch_nonlocal]}
+  - {type: run, run_name: "E12b-check-u-p2 s0", overrides: ["seed=0", case=peakon2_field_nl_dense_iccrest, loss=ch_nonlocal]}
+
+  # one peak, p = 2, T = 5: the E12 one-peak measurement set, 401 times, with E11-crest-p1h for reference
+  - type: measure
+    name: p1
+    out: p1.csv
+    long_out: p1_curves.csv
+    n_t: 401
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E12b-ux-p1h, family: failure_study,
+         run_names: ["E12b-ux-p1h s{k}"], columns: {arm: ux, seed: "{k}", case_id: peakon1p2}}
+      - {matrix: {k: [0, 1, 2]}, group: E12b-u-p1h, family: failure_study,
+         run_names: ["E12b-u-p1h s{k}"], columns: {arm: control, seed: "{k}", case_id: peakon1p2}}
+      - {matrix: {k: [0, 1, 2]}, group: E11-crest-p1h, family: failure_study,
+         run_names: ["E11-crest-p1h s{k}"], columns: {arm: E11-crest, seed: "{k}", case_id: peakon1p2}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field, total: true}
+      - {name: loss_terms, terms: [ch_nonlocal]}
+      - {name: peak_trajectory, long: {q: q_hat, h: h_hat}}
+      - {name: reference_trajectory, long: {q: q_ref, h: h_ref}}
+      - {name: height_at, t: 0, columns: [h_0]}
+      - {name: position_at, t: T, columns: [q_T]}
+      - {name: position_error_at, t: T, signed: true, columns: [lag]}
+      - name: peak_position
+      - name: ic_at_crests
+      - {name: conservation, long: true}
+      - {name: drift_rate, quantity: E, windows: {E_rate_all: [0.5, 5]}}
+      - {name: error_vs_time, at: [1, 2, 3, 4, 5]}
+      - {name: nonlocal_residual_vs_time, n_t: 401}
+      - name: right_end
+      - {name: crest_sharpness, delta: 0.05, t0: 0.5}
+      - {name: meta, keys: {wall_s: wall_s, stopped_early_at: stopped_early_at,
+                            switched_to_float64_at: switched_to_float64_at, lbfgs_function_evals: lbfgs_function_evals}}
+
+  # the check: the never-stalled E12-u-p2 s0 rerun with peakon_fast2 against the original
+  - type: measure
+    name: check
+    out: check.csv
+    select:
+      - {group: E12b-check-u-p2, family: failure_study, run_names: ["E12b-check-u-p2 s0"], columns: {arm: rerun}}
+      - {group: E12-u-p2, family: failure_study, run_names: ["E12-u-p2 s0"], columns: {arm: original}}
+    measures:
+      - {name: meta, keys: {rel_l2_u: final.rel_l2_u, loss_total: final.loss_total, stopped_early_at: stopped_early_at,
+                            switched_to_float64_at: switched_to_float64_at, lbfgs_function_evals: lbfgs_function_evals,
+                            wall_s: wall_s}}
+
+  # training curves: total of each run's own loss, and rel L2 every 100 steps
+  - type: measure
+    name: train
+    out: train.csv
+    long_out: train_curves.csv
+    select: &train_select
+      - {matrix: {k: [0, 1, 2]}, group: E12b-ux-p1h, family: failure_study, run_names: ["E12b-ux-p1h s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E12b-u-p1h, family: failure_study, run_names: ["E12b-u-p1h s{k}"]}
+      - {group: E12b-check-u-p2, family: failure_study, run_names: ["E12b-check-u-p2 s0"]}
+    measures:
+      - {name: meta, keys: {wall_s: wall_s}}
+      - {name: training_curves, columns: [total], dropna: total}
+
+  - type: measure
+    name: train-rel
+    out: train_rel.csv
+    long_out: train_rel_curves.csv
+    select: *train_select
+    measures:
+      - {name: meta, keys: {start_rel_l2_u: init_eval.rel_l2_u, end_rel_l2_u: end_eval.rel_l2_u}}
+      - {name: training_curves, columns: [rel_l2_u], dropna: rel_l2_u}
+
+  - type: check
+    name: summary
+
+predictions:
+  - id: P19f
+    statement: "The stall fix restores one peak. `E12b-u-p1h` rel $L^2$, threshold: all 3 $<0.045$ (E11 float64 range 0.022–0.042, plus a margin)"
+    data:
+      csv: p1.csv
+      query: 'group == "E12b-u-p1h"'
+    expect_rows: 3
+    show: [group, run_name, rel_l2_u, stopped_early_at, switched_to_float64_at]
+    formats: {rel_l2_u: .4f}
+    rule: {name: all_lt, column: rel_l2_u, threshold: 0.045}
+
+  - id: P19g
+    statement: "The rerun check is exact. `E12b-check-u-p2 s0` vs `E12-u-p2 s0`, final rel $L^2$ (`diff` = $|$rerun$-$original$|$), threshold: identical to $10^{-6}$ (`diff` $<10^{-6}$)"
+    data:
+      csv: check.csv
+      assign: {pair: 1}
+      groupby: pair
+      agg:
+        rerun: [first, rel_l2_u, 'arm == "rerun"']
+        original: [first, rel_l2_u, 'arm == "original"']
+        rerun_switch: [first, switched_to_float64_at, 'arm == "rerun"']
+      post: {diff: "abs(rerun - original)"}
+    expect_rows: 1
+    show: [rerun, original, diff, rerun_switch]
+    formats: {rerun: .7f, original: .7f, diff: .3e}
+    rule: {name: all_lt, column: diff, threshold: 1.0e-6}
+
+tables:
+  - title: "E12b, one peak: ux vs control (rel L2, starting height, lag at T, energy drift, crest sharpness, L-BFGS stops), E11-crest-p1h for reference"
+    data: {csv: p1.csv}
+    columns: [group, run_name, rel_l2_u, h_0, lag, E_drift, jump_ratio_mean, stopped_early_at, switched_to_float64_at,
+              lbfgs_function_evals, wall_s]
+    formats: {rel_l2_u: .4f, h_0: .5f, lag: .4f, E_drift: .4f, jump_ratio_mean: .4f, wall_s: .0f}
+  - title: "one peak (401 times): accuracy, losses, starting height, IC at the crest, lag at T, right end, crest sharpness; nl_total = ch_nonlocal + ch_ic + ch_bc"
+    data: {csv: p1.csv, derive: {nl_total: "ch_nonlocal + ch_ic + ch_bc"}}
+    columns: [group, run_name, rel_l2_u, h1_rel_max, ch_pde, ch_ic, ch_bc, ch_nonlocal, nl_total, total,
+              h_0, u0hat_c1, u0err_c1, q_T, lag, peak_pos_T, right_end, jump_ratio_mean, jump_ratio_n, wall_s]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, ch_pde: .3e, ch_ic: .3e, ch_bc: .3e, ch_nonlocal: .3e, nl_total: .3e,
+              total: .3e, h_0: .5f, u0hat_c1: .5f, u0err_c1: .3e, q_T: .4f, lag: .4f, peak_pos_T: .4f,
+              right_end: .3e, jump_ratio_mean: .4f, wall_s: .0f}
+  - title: "one peak: time-resolved measures"
+    data: {csv: p1.csv}
+    columns: [group, run_name, err_t1, err_t2, err_t3, err_t4, err_t5, R2_dense, R2_train, R2_ratio,
+              E0_rel, E_drift, M_drift, E_rate_all]
+    formats: {err_t1: .4f, err_t2: .4f, err_t3: .4f, err_t4: .4f, err_t5: .4f, R2_dense: .3e, R2_train: .3e,
+              R2_ratio: .4f, E0_rel: .4f, E_drift: .4f, M_drift: .4f, E_rate_all: .4f}
+  - title: "check run vs original"
+    data: {csv: check.csv}
+    columns: [group, run_name, rel_l2_u, loss_total, stopped_early_at, switched_to_float64_at, lbfgs_function_evals, wall_s]
+    formats: {rel_l2_u: .7f, loss_total: .6e, wall_s: .0f}
+  - title: "wall_s per arm (mean, min, max over seeds)"
+    data:
+      csv: train.csv
+      groupby: group
+      agg:
+        wall_mean: [mean, wall_s]
+        wall_min: [min, wall_s]
+        wall_max: [max, wall_s]
+        n: [count, wall_s]
+    columns: [group, n, wall_mean, wall_min, wall_max]
+    formats: {wall_mean: .0f, wall_min: .0f, wall_max: .0f}
+  - title: "rel L2 at the start (init_eval) and end (end_eval) of training"
+    data: {csv: train_rel.csv}
+    columns: [group, run_name, start_rel_l2_u, end_rel_l2_u]
+    formats: {start_rel_l2_u: .4f, end_rel_l2_u: .4f}
+
+plots:
+  - out: p1_error_vs_time.png
+    data: {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: err_t
+    panels: group
+    group: run_name
+  - out: p1_energy.png
+    data: {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: p1_residual_vs_time.png
+    data: {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: R2_t
+    panels: group
+    group: run_name
+    logy: true
+  - out: p1_heights.png
+    data: {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: h_hat
+    panels: group
+    group: run_name
+    ref: {h_hat: h_ref}
+  - out: p1_ux_jump.png
+    data: {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: jump1
+    panels: group
+    group: run_name
+    ref: {jump1: jump1_ex}
+  - out: p1_jump_ratio.png
+    data: {csv: p1_curves.csv, merge: {csv: p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: jump_ratio
+    panels: group
+    group: run_name
+  - out: train_curves.png
+    data: {csv: train_curves.csv, merge: {csv: train.csv, by: run_name, columns: [group]}}
+    x: step
+    y: total
+    panels: group
+    group: run_name
+    logy: true
+  - out: train_rel_l2_vs_step.png
+    data: {csv: train_rel_curves.csv, merge: {csv: train_rel.csv, by: run_name, columns: [group]}}
+    x: step
+    y: rel_l2_u
+    panels: group
+    group: run_name
+    logy: true

@@ -711,6 +711,10 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 
 ## Changelog
 
+**2026-11-10: D1, E12b: spec and plan**
+- `experiments/E12b_ux_reruns/`: `PLAN.md` (brief D1 sections 0, 4 and 5, implementation notes) and `spec.yaml` (the six E12 one-peak runs with `optim=peakon_fast2`, the check run `E12b-check-u-p2 s0`, the E12 one-peak measurements with `E11-crest-p1h` for reference, predictions P19f, P19g).
+- `experiments/D1_energy_budget/`: `PLAN.md` and `spec.yaml` (`energy_budget`, `tip_width`, `crest_sharpness`, `conservation` at 161 times on the reference fields and the E10 / E11 / E12 / E12b networks, predictions P19a–P19e).
+
 **2026-11-10: R06+D1: stall fallback, energy-budget and tip-width measures, configs, tests**
 - Trainer stage key `stall_fallback: null | float64` (section 6): with `eval_dtype: float32`, the first stall switches the L-BFGS closure to float64 and the stage continues with the same state and budget; `meta.json` gains `switched_to_float64_at`. Default unchanged. `configs/optim/peakon_fast2.yaml` (`peakon_fast.yaml` + `stall_fallback: float64`; `peakon_fast.yaml` unchanged).
 - Measures `energy_budget`, `tip_width`; helpers `trapezoid_weights`, `strip_mask`, `strip_share` in `bpinn/analysis/measure.py`.

@@ -1,0 +1,234 @@
+# D1: energy budget of trained networks (no training). Plan and thresholds: PLAN.md.
+# Run after E12b (its one-peak runs are measured here): python -m bpinn.sweep experiments/D1_energy_budget/spec.yaml
+name: D1
+title: D1 results
+common: []
+
+steps:
+  # two peaks, each run on its own case, 161 times
+  - type: measure
+    name: d1-p2
+    out: d1_p2.csv
+    long_out: d1_p2_curves.csv
+    n_t: 161
+    select:
+      - {reference: true, case: peakon2_field_nl_dense, group: reference, columns: {case_id: peakon2}}
+      - {matrix: {k: [0, 1, 2]}, group: E10-u-p2, family: failure_study,
+         run_names: ["E10-u-p2 s{k}"], columns: {seed: "{k}", case_id: peakon2}}
+      - {matrix: {k: [0, 1, 2]}, group: E11-crest-p2, family: failure_study,
+         run_names: ["E11-crest-p2 s{k}"], columns: {seed: "{k}", case_id: peakon2}}
+      - {matrix: {k: [0, 1, 2]}, group: E12-u-p2, family: failure_study,
+         run_names: ["E12-u-p2 s{k}"], columns: {seed: "{k}", case_id: peakon2}}
+      - {matrix: {k: [0, 1, 2]}, group: E12-ux-p2, family: failure_study,
+         run_names: ["E12-ux-p2 s{k}"], columns: {seed: "{k}", case_id: peakon2}}
+    measures:
+      - {name: peaks_trajectory, n_peaks: 2, min_height: 0.05, long: {q: "q{i}", h: "h{i}"}}
+      - {name: energy_budget, n_t: 161, nx: 4801, deltas: [0.1, 0.2, 0.5], min_height: 0.05}
+      - name: tip_width
+      - {name: crest_sharpness, delta: 0.05, t0: 0.5}
+      - name: conservation
+
+  # one peak, p = 2, T = 5
+  - type: measure
+    name: d1-p1
+    out: d1_p1.csv
+    long_out: d1_p1_curves.csv
+    n_t: 161
+    select:
+      - {reference: true, case: peakon1p2_field_nl_dense, group: reference, columns: {case_id: peakon1p2}}
+      - {matrix: {k: [0, 1, 2]}, group: E11-crest-p1h, family: failure_study,
+         run_names: ["E11-crest-p1h s{k}"], columns: {seed: "{k}", case_id: peakon1p2}}
+      - {matrix: {k: [0, 1, 2]}, group: E12b-u-p1h, family: failure_study,
+         run_names: ["E12b-u-p1h s{k}"], columns: {seed: "{k}", case_id: peakon1p2}}
+      - {matrix: {k: [0, 1, 2]}, group: E12b-ux-p1h, family: failure_study,
+         run_names: ["E12b-ux-p1h s{k}"], columns: {seed: "{k}", case_id: peakon1p2}}
+    measures:
+      - {name: peaks_trajectory, n_peaks: 1, min_height: 0.05, long: {q: "q{i}", h: "h{i}"}}
+      - {name: energy_budget, n_t: 161, nx: 4801, deltas: [0.1, 0.2, 0.5], min_height: 0.05}
+      - name: tip_width
+      - {name: crest_sharpness, delta: 0.05, t0: 0.5}
+      - name: conservation
+
+  - type: check
+    name: summary
+
+predictions:
+  - id: P19a
+    statement: "The identity holds on trained networks. `budget_err`, all networks, threshold: all $<0.1$"
+    data:
+      concat: [{csv: d1_p2.csv}, {csv: d1_p1.csv}]
+      query: 'group != "reference"'
+    expect_rows: 21
+    show: [group, run_name, budget_err, dEdt_corr]
+    formats: {budget_err: .3e, dEdt_corr: .4f}
+    rule: {name: all_lt, column: budget_err, threshold: 0.1}
+
+  - id: P19b
+    statement: "Mass changes much less than energy. $|\\Delta M|/M_0$ (`dM_rel`) vs $|\\Delta E|/E_0$ (`dE_rel`), over $[0,T]$, two-peak networks, threshold: mass $<0.25\\times$ energy for all (`excess` = `dM_rel` $-0.25\\,$`dE_rel` $<0$)"
+    data:
+      csv: d1_p2.csv
+      query: 'group != "reference"'
+      derive: {excess: "dM_rel - 0.25 * dE_rel"}
+    expect_rows: 12
+    show: [group, run_name, dM_rel, dE_rel, excess]
+    formats: {dM_rel: .3e, dE_rel: .3e, excess: .3e}
+    rule: {name: all_lt, column: excess, threshold: 0}
+
+  - id: P19c
+    statement: "The energy leak comes from the tips. `leak_share_d0.2`, two-peak networks, threshold: group mean $\\geq 0.7$ for every group"
+    data:
+      csv: d1_p2.csv
+      query: 'group != "reference"'
+      groupby: group
+      agg:
+        leak_mean: [mean, leak_share_d0.2]
+        n: [count, leak_share_d0.2]
+    expect_rows: 4
+    formats: {leak_mean: .4f}
+    rule: {name: all_ge, column: leak_mean, threshold: 0.7}
+
+  - id: P19d
+    statement: "The loss barely sees the tips. `loss_share_d0.2`, two-peak networks, threshold: group mean $\\leq 0.25$ for every group"
+    data:
+      csv: d1_p2.csv
+      query: 'group != "reference"'
+      groupby: group
+      agg:
+        loss_mean: [mean, loss_share_d0.2]
+        n: [count, loss_share_d0.2]
+    expect_rows: 4
+    formats: {loss_mean: .4f}
+    rule: {name: all_le, column: loss_mean, threshold: 0.25}
+
+  - id: P19e
+    statement: "Blunter crests leak more. Across all two-peak networks, Spearman rank correlation of `eps_mean` with `E_drift` (conservation, 161 times), threshold: $\\rho\\geq 0.6$"
+    data:
+      csv: d1_p2.csv
+      query: 'group != "reference"'
+    expect_rows: 12
+    show: [group, run_name, eps_mean, E_drift]
+    formats: {eps_mean: .4f, E_drift: .4f}
+    rule: {name: corr_ge, x: eps_mean, y: E_drift, threshold: 0.6, method: spearman}
+
+tables:
+  - title: "two peaks: energy budget (budget_err over [0.25, T - 0.25]; dE_rel, dM_rel over [0, T]; E_drift, M_drift: conservation)"
+    data: {csv: d1_p2.csv}
+    columns: [group, run_name, budget_err, dEdt_corr, dE_rel, dM_rel, E0_rel, E_drift, M_drift]
+    formats: {budget_err: .3e, dEdt_corr: .4f, dE_rel: .3e, dM_rel: .3e, E0_rel: .4f, E_drift: .4f, M_drift: .3e}
+  - title: "two peaks: strip shares (time means over 161 times) for every delta"
+    data: {csv: d1_p2.csv}
+    columns: [group, run_name, leak_share_d0.1, leak_share_d0.2, leak_share_d0.5, loss_share_d0.1, loss_share_d0.2,
+              loss_share_d0.5, strip_frac_d0.1, strip_frac_d0.2, strip_frac_d0.5]
+    formats: {leak_share_d0.1: .4f, leak_share_d0.2: .4f, leak_share_d0.5: .4f, loss_share_d0.1: .4f,
+              loss_share_d0.2: .4f, loss_share_d0.5: .4f, strip_frac_d0.1: .4f, strip_frac_d0.2: .4f, strip_frac_d0.5: .4f}
+  - title: "two peaks: tip width and crest jump ratio side by side (tallest crest)"
+    data: {csv: d1_p2.csv}
+    columns: [group, run_name, eps_mean, eps_n, jump_ratio_mean, jump_ratio_n, E_drift]
+    formats: {eps_mean: .4f, jump_ratio_mean: .4f, E_drift: .4f}
+  - title: "one peak: energy budget (budget_err over [0.25, T - 0.25]; dE_rel, dM_rel over [0, T]; E_drift, M_drift: conservation)"
+    data: {csv: d1_p1.csv}
+    columns: [group, run_name, budget_err, dEdt_corr, dE_rel, dM_rel, E0_rel, E_drift, M_drift]
+    formats: {budget_err: .3e, dEdt_corr: .4f, dE_rel: .3e, dM_rel: .3e, E0_rel: .4f, E_drift: .4f, M_drift: .3e}
+  - title: "one peak: strip shares (time means over 161 times) for every delta"
+    data: {csv: d1_p1.csv}
+    columns: [group, run_name, leak_share_d0.1, leak_share_d0.2, leak_share_d0.5, loss_share_d0.1, loss_share_d0.2,
+              loss_share_d0.5, strip_frac_d0.1, strip_frac_d0.2, strip_frac_d0.5]
+    formats: {leak_share_d0.1: .4f, leak_share_d0.2: .4f, leak_share_d0.5: .4f, loss_share_d0.1: .4f,
+              loss_share_d0.2: .4f, loss_share_d0.5: .4f, strip_frac_d0.1: .4f, strip_frac_d0.2: .4f, strip_frac_d0.5: .4f}
+  - title: "one peak: tip width and crest jump ratio side by side (tallest crest)"
+    data: {csv: d1_p1.csv}
+    columns: [group, run_name, eps_mean, eps_n, jump_ratio_mean, jump_ratio_n, E_drift]
+    formats: {eps_mean: .4f, jump_ratio_mean: .4f, E_drift: .4f}
+
+plots:
+  - out: d1_p2_dEdt_E10-u-p2.png
+    data: {csv: d1_p2_curves.csv, merge: {csv: d1_p2.csv, by: run_name, columns: [group]},
+           query: 'group == "E10-u-p2" or group == "reference"'}
+    x: t
+    y: [dEdt_meas, dEdt_pred]
+    panels: run_name
+    title: "E10-u-p2 and the reference field"
+  - out: d1_p2_dEdt_E11-crest-p2.png
+    data: {csv: d1_p2_curves.csv, merge: {csv: d1_p2.csv, by: run_name, columns: [group]},
+           query: 'group == "E11-crest-p2" or group == "reference"'}
+    x: t
+    y: [dEdt_meas, dEdt_pred]
+    panels: run_name
+    title: "E11-crest-p2 and the reference field"
+  - out: d1_p2_dEdt_E12-u-p2.png
+    data: {csv: d1_p2_curves.csv, merge: {csv: d1_p2.csv, by: run_name, columns: [group]},
+           query: 'group == "E12-u-p2" or group == "reference"'}
+    x: t
+    y: [dEdt_meas, dEdt_pred]
+    panels: run_name
+    title: "E12-u-p2 and the reference field"
+  - out: d1_p2_dEdt_E12-ux-p2.png
+    data: {csv: d1_p2_curves.csv, merge: {csv: d1_p2.csv, by: run_name, columns: [group]},
+           query: 'group == "E12-ux-p2" or group == "reference"'}
+    x: t
+    y: [dEdt_meas, dEdt_pred]
+    panels: run_name
+    title: "E12-ux-p2 and the reference field"
+  - out: d1_p2_leak_share.png
+    data: {csv: d1_p2_curves.csv, merge: {csv: d1_p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: leak_share_d0.2
+    panels: group
+    group: run_name
+  - out: d1_p2_loss_share.png
+    data: {csv: d1_p2_curves.csv, merge: {csv: d1_p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: loss_share_d0.2
+    panels: group
+    group: run_name
+  - out: d1_p2_tip_width.png
+    data: {csv: d1_p2_curves.csv, merge: {csv: d1_p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: eps1
+    panels: group
+    group: run_name
+  - out: d1_p1_dEdt_E11-crest-p1h.png
+    data: {csv: d1_p1_curves.csv, merge: {csv: d1_p1.csv, by: run_name, columns: [group]},
+           query: 'group == "E11-crest-p1h" or group == "reference"'}
+    x: t
+    y: [dEdt_meas, dEdt_pred]
+    panels: run_name
+    title: "E11-crest-p1h and the reference field"
+  - out: d1_p1_dEdt_E12b-u-p1h.png
+    data: {csv: d1_p1_curves.csv, merge: {csv: d1_p1.csv, by: run_name, columns: [group]},
+           query: 'group == "E12b-u-p1h" or group == "reference"'}
+    x: t
+    y: [dEdt_meas, dEdt_pred]
+    panels: run_name
+    title: "E12b-u-p1h and the reference field"
+  - out: d1_p1_dEdt_E12b-ux-p1h.png
+    data: {csv: d1_p1_curves.csv, merge: {csv: d1_p1.csv, by: run_name, columns: [group]},
+           query: 'group == "E12b-ux-p1h" or group == "reference"'}
+    x: t
+    y: [dEdt_meas, dEdt_pred]
+    panels: run_name
+    title: "E12b-ux-p1h and the reference field"
+  - out: d1_p1_leak_share.png
+    data: {csv: d1_p1_curves.csv, merge: {csv: d1_p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: leak_share_d0.2
+    panels: group
+    group: run_name
+  - out: d1_p1_loss_share.png
+    data: {csv: d1_p1_curves.csv, merge: {csv: d1_p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: loss_share_d0.2
+    panels: group
+    group: run_name
+  - out: d1_p1_tip_width.png
+    data: {csv: d1_p1_curves.csv, merge: {csv: d1_p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: eps1
+    panels: group
+    group: run_name
+  - out: d1_p2_eps_vs_drift.png
+    data: {csv: d1_p2.csv, query: 'group != "reference"'}
+    kind: scatter
+    x: eps_mean
+    y: E_drift
+    group: group
