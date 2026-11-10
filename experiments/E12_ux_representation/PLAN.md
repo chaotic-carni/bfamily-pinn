@@ -88,3 +88,19 @@ Also report, without thresholds:
 ## Choices (D2, D3, jobs)
 
 Written by the chain (`../E12_chain.sh`, step 5) after T0.
+
+Applied 2026-11-10 from `results/t0.csv`:
+
+| group | run_name | rec_rel_l2_nq1200 | rec_rel_l2_nq2400 | rec_rel_l2_nq4800 |
+|---|---|---|---|---|
+| exact | reference | 5.114e-02 | 2.465e-02 | 1.261e-02 |
+| E11-crest-p2 | E11-crest-p2 s0 | 3.937e-04 | 2.637e-04 | 2.534e-04 |
+| E11-crest-p2 | E11-crest-p2 s1 | 3.330e-04 | 1.695e-04 | 1.536e-04 |
+| E11-crest-p2 | E11-crest-p2 s2 | 3.305e-04 | 1.007e-04 | 6.377e-05 |
+| E11-crest-p1h | E11-crest-p1h s0 | 5.475e-04 | 4.369e-04 | 4.289e-04 |
+| E11-crest-p1h | E11-crest-p1h s1 | 4.215e-04 | 2.044e-04 | 1.823e-04 |
+| E11-crest-p1h | E11-crest-p1h s2 | 5.577e-04 | 2.409e-04 | 2.174e-04 |
+
+- **D2:** $M$ = 1200 (`ux_nq: 1200` in `configs/case/peakon2_field_nl_dense_iccrest_ux.yaml` and `configs/case/peakon1p2_field_nl_dense_iccrest_ux.yaml`; P18a checks `rec_rel_l2_nq1200`).
+- **D3:** `configs/optim/peakon_fast.yaml` exists (created by R05): every E12 run uses `optim=peakon_fast`, and E12 trains the control arm `E12-u-*` with it (control group: `E12-u-*`).
+- **jobs:** R05 `decision.json` `jobs2` = False: `--jobs 1`.

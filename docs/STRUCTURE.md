@@ -699,6 +699,9 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 
 ## Changelog
 
+**2026-11-10: E12: T0, D2/D3 choices, final spec**
+- `ux_nq: 1200` in `peakon2_field_nl_dense_iccrest_ux` and `peakon1p2_field_nl_dense_iccrest_ux` (rule D2 of E12); `experiments/E12_ux_representation/` `PLAN.md` choices and final `spec.yaml` (optim=peakon_fast with the E12-u control arm, --jobs 1); `results/t0.csv`.
+
 **2026-11-10: E12: spec and plan (pending R05 and T0 choices)**
 - `experiments/E12_ux_representation/`: `PLAN.md` (brief sections 0, 4 and 5, implementation notes; the D2 / D3 / jobs choices are appended by the queued chain after T0) and `spec.yaml` (T0 `ux_reconstruction` step, 12 runs with `optim=peakon_fast` including the control arm marked `# D3 control arm`, E11 measurements plus `right_end` and `crest_sharpness`, crest sharpness of the exact field, `E10-u-*` and `E11-crest-*`, predictions P18a–P18e; the line marked `# D2` carries the chosen x step).
 
