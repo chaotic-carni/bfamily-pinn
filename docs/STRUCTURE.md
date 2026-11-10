@@ -51,7 +51,7 @@ bfamily-pinn/
 │   ├── family/                   holden_raynaud, sandbox, failure_study
 │   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (fit by data), *_field_nl[_hard] (nonlocal grid), peakon2sep / peakon1p2 / peakon1T8 _field_nl (other peakon data), peakon2 / peakon1p2 _field_nl_dense (uniform nonlocal times) and _field_nl_ut (u_t representation), peakon2 / peakon1p2 _field_nl_dense_iccrest (IC points at the crests) and _field_nl_dense_icdense (4000 IC points), peakon2 / peakon1p2 _field_nl_dense_iccrest_ux (u_x representation), toy_sin
 │   ├── model/                    mlp, field_mlp, ode_pinn
-│   ├── loss/                     toy, peakon_ode, peakon_ode_H, ch_field, ch_field_hard, ch_nonlocal, ch_nonlocal_hard, ch_nonlocal_ic10 (IC weight 10), field_data
+│   ├── loss/                     toy, peakon_ode, peakon_ode_H, ch_field, ch_field_hard, ch_nonlocal, ch_nonlocal_hard, ch_nonlocal_ic10 (IC weight 10), ch_nonlocal_data (ch_nonlocal + field_data), field_data
 │   └── optim/                    adam, lbfgs, adam_lbfgs, peakon, peakon_long (3x the peakon iterations), peakon_adam / peakon_lbfgs (the two peakon stages alone, for stage-only training), peakon_fast (peakon with the L-BFGS options chosen by R05, variant L4), peakon_fast2 (peakon_fast with stall_fallback: float64, R06)
 ├── experiments/                  one folder per experiment, data only (section 13)
 │   ├── E01_ch_peakon/            failure study of the field PINN on the CH peakon
@@ -73,7 +73,8 @@ bfamily-pinn/
 │   ├── R05_lbfgs/                L-BFGS options benchmark (stall stop, no line search, float32 evaluation, history 20) from Adam-only checkpoints, nl_chunk and parallel throughput; bench.py does the throughput runs and the decision (same layout as E01)
 │   ├── E12_ux_representation/    the network predicts u_x (u rebuilt by integration in x) vs a u control (rule D3); T0 x-step check (rule D2) and crest sharpness (same layout as E01)
 │   ├── E12b_ux_reruns/           the six E12 one-peak runs again with optim=peakon_fast2 (stall fallback), plus a rerun check of a never-stalled two-peak run (same layout as E01)
-│   └── D1_energy_budget/         energy and mass budget $dE/dt=2\int mR\,dx$ of trained networks, crest-strip shares of the leak and of the loss, tip width; no training (same layout as E01)
+│   ├── D1_energy_budget/         energy and mass budget $dE/dt=2\int mR\,dx$ of trained networks, crest-strip shares of the leak and of the loss, tip width; no training (same layout as E01)
+│   └── E13_loss_or_path/         loss or path: L-BFGS-only float64 training from near-true starts (E03 data fits, and anchored fits trained with the first-order loss plus data) (same layout as E01)
 ├── reports/holden_raynaud/       summary tables and figures of the holden_raynaud family
 ├── tests/                        pytest suite (section 10)
 └── docs/STRUCTURE.md             this document
@@ -176,7 +177,7 @@ The config only contains names (`model: ode_pinn`, `loss term: peakon_ode`). A *
 | `LOSSES` | `bpinn/losses/registry.py` | `toy_ode`, `toy_ic`, `peakon_ode`, `peakon_momentum`, `peakon_hamiltonian`, `ch_pde`, `ch_ic`, `ch_bc`, `field_data` |
 | `OPTIMIZERS` | `bpinn/optim/registry.py` | `adam`, `lbfgs` |
 | `FIELDS` | `bpinn/diagnostics/fields.py` | `peakon_field`, `gaussian_field`, `peakon_sum_field` |
-| `MEASURES` | `bpinn/analysis/measure.py` | `meta`, `evaluator`, `loss_terms`, `u_at`, `peak_position`, `peak_trajectory`, `peaks_trajectory`, `position_at`, `height_at`, `position_error_at`, `reference_trajectory`, `mean_speed`, `mean_height`, `speed_height_error`, `n_missing`, `conservation`, `drift_rate`, `error_vs_time`, `nonlocal_residual_vs_time`, `ut_reconstruction`, `ux_reconstruction`, `right_end`, `crest_sharpness`, `energy_budget`, `tip_width`, `ic_at_crests`, `training_curves` |
+| `MEASURES` | `bpinn/analysis/measure.py` | `meta`, `evaluator`, `loss_terms`, `u_at`, `peak_position`, `peak_trajectory`, `peaks_trajectory`, `position_at`, `height_at`, `position_error_at`, `reference_trajectory`, `mean_speed`, `mean_height`, `speed_height_error`, `n_missing`, `conservation`, `drift_rate`, `error_vs_time`, `nonlocal_residual_vs_time`, `ut_reconstruction`, `ux_reconstruction`, `right_end`, `crest_sharpness`, `energy_budget`, `tip_width`, `ic_at_crests`, `training_curves`, `curve_stats` |
 | `RULES` | `bpinn/analysis/check.py` | `all_lt`, `all_gt`, `all_ge`, `all_le`, `corr_ge`, `mean_ratio_ge`, `monotone`, `within_range_of`, `argmin_within`, `equal_to_decimals`, `all_of`, `any_of` |
 
 A component registers itself with a decorator:
@@ -421,7 +422,7 @@ and check on it with `cat experiments/<name>/results/STATUS.md` or `tail -n 30 e
 | `run` | one training run | `run_name`, `overrides` (Hydra, after `common`), optional `init_from: {run_name, family}`, `note` |
 | `scan` | `diagnostics/field_scan.py`: a `FIELDS` family over a grid | `name`, `out`, `case`, `field`, `grid`, `quantities` (`loss_terms`, `dense_pde`, `travelling_I`, `n_strip`), `fixed`, `device` (default cpu), `case_overrides` |
 | `compare` | `diagnostics/loss_compare.py` | `name`, `out`, `case`, `loss`, `groups: [{label, family, run_names}` or `{label, reference: true}]`, `u_at_T`, `case_overrides` |
-| `measure` | `analysis/measure.py` | `name`, `out`, `long_out`, `select`, `measures`, `n_t` (time grid on $[0,T]$, default 201), `case` (`own` or a case name), `sort_by` |
+| `measure` | `analysis/measure.py` | `name`, `out`, `long_out`, `select`, `measures`, `n_t` (time grid on $[0,T]$, default 201), `case` (`own` or a case name), `case_overrides` (`key=value` merged into a named case), `sort_by` |
 | `check` | `analysis/check.py`: `predictions`, `tables` and `plots` → `RESULTS.md` | `name` |
 
 **Matrix.** Any list entry that is a dict with a `matrix` key becomes one entry per matrix point, with `{k}` (or `{k:fmt}`) filled in everywhere inside it. A string that is exactly `"{k}"` keeps the value's type. A matrix is either a dict of lists (the product, first key outermost) or a list of dicts (explicit points). Other braces, such as LaTeX, are left alone.
@@ -453,7 +454,8 @@ and check on it with `cat experiments/<name>/results/STATUS.md` or `tail -n 30 e
 | `crest_sharpness` {delta, t0, column} | after a `peak_trajectory` / `peaks_trajectory`: per crest $i$ (left to right, matched to the reference peakons left to right) the jump $u_x(\hat q_i-\delta)-u_x(\hat q_i+\delta)$ ($\delta$ default 0.05, autograd) against the exact $2p_i(t)$; long `jump{i}`, `jump{i}_ex`, `jump_ratio` (measured / exact for the crest with the largest exact $p_i(t)$; NaN where a crest is missing); `jump_ratio_mean` (mean of `jump_ratio` over grid times in $[t_0,T]$, $t_0$ default 0.5) and `jump_ratio_n` (times averaged). The exact field gives $\approx e^{-\delta}$ |
 | `energy_budget` {n_t, nx, deltas, min_height, n, t0, t1} | at n_t (default 161) uniform times on the uniform grid of nx (default 4801) points over the training domain: $E=\int(u^2+u_x^2)dx$, $M=\int u\,dx$ (trapezoid; $u,u_x,u_t,u_{xx}$ by autograd), `dEdt_meas`, `dMdt_meas` (`np.gradient` in $t$: central inside, one-sided at 0 and $T$), and with $R=u_t+uu_x+P_x$ ($P_x$ by the product integration of `ch_nonlocal` on this grid) and $m=u-u_{xx}$: `dEdt_pred` $=2\int mR\,dx$, `dMdt_pred` $=\int R\,dx$. Strips $S_\delta$ of half-width $\delta$ (default 0.1, 0.2, 0.5) around the crests found by `peaks_trajectory` at these times (as many as the case's `q0`, `min_height` default 0.05): `leak_share_d{δ}` (share of $2\int mR$ from $S_\delta$), `loss_share_d{δ}` (share of $\int R^2$), `strip_frac_d{δ}` (strip width / domain length). Long `E_b`, `M_b`, the four rates and the shares (own long table if n_t differs from the grid). Scalars: `budget_err` $=\lvert\int_{t_0}^{t_1}(\text{meas}-\text{pred})dt\rvert/\lvert E(t_1)-E(t_0)\rvert$ over $[t_0,t_1]$ (default $[0.25,T-0.25]$), `dEdt_corr` (Pearson, same window), `dE_rel` $=\lvert E(T)-E(0)\rvert/E(0)$, `dM_rel` likewise, and the time means of every share and strip fraction (same names). On the truncated domain $\int R\,dx=dM/dt+P(x_{\max})-P(x_{\min})$, and $P$ decays only like $e^{-\text{distance}}$ |
 | `tip_width` {side, n, t0, column} | after a `peak_trajectory` / `peaks_trajectory`: per crest $i$, $\varepsilon_i(t)$ = distance between the points nearest $\hat q_i$ on each side where $\lvert u_x\rvert$ (autograd, n points over $\hat q_i\pm$ side, side default 0.3) first reaches half of $\lvert u_x(\hat q_i\mp\text{side})\rvert$; long `eps{i}`; `eps_mean` (mean for the crest with the largest exact $p_i(t)$ over grid times in $[t_0,T]$, $t_0$ default 0) and `eps_n` |
-| `training_curves` {columns, dropna} | rows of `metrics.csv` into the long table |
+| `training_curves` {columns, dropna, stage} | rows of `metrics.csv` into the long table; with `stage` (e.g. `lbfgs`) only that stage's rows |
+| `curve_stats` {column, stats, stage} | scalars of one `metrics.csv` column over the rows where it is set (optionally one `stage`): `stats` {out_column: first, last, min, max or mean}, first / last in step order; NaN if no row has the column |
 
 **Predictions.** Each has `id`, `statement`, `data`, `rule`, and optionally `show`, `formats`, `expect_rows` and `report`. The verdict is PASS, FAIL or MISSING: MISSING when the rule has no rows to judge or the row count differs from `expect_rows`.
 
@@ -710,6 +712,13 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 ---
 
 ## Changelog
+
+**2026-11-11: E13: spec and plan**
+- Measure `curve_stats` (first / last / min / max / mean of a `metrics.csv` column, optionally one stage); `training_curves` gets an optional `stage`.
+- `measure` steps get `case_overrides` (merged into a named `case`, as in `scan` and `compare`); `RunContext` and `measure()` take them.
+- Loss config `ch_nonlocal_data` (`ch_nonlocal` + `field_data`, weight 1).
+- `experiments/E13_loss_or_path/`: `PLAN.md` (brief E13 sections 0, 2, 3 and 4, implementation notes) and `spec.yaml` (`E13-anchor`, `E13-W1`, `E13-W2` × 3 seeds, the E12 two-peak measurements with the `energy_budget` scalars and the L-BFGS path, predictions P20a–P20d).
+- Tests: `curve_stats` and the stage filter, a named case with `case_overrides` (`test_measure.py`).
 
 **2026-11-10: D1, E12b: spec and plan**
 - `experiments/E12b_ux_reruns/`: `PLAN.md` (brief D1 sections 0, 4 and 5, implementation notes) and `spec.yaml` (the six E12 one-peak runs with `optim=peakon_fast2`, the check run `E12b-check-u-p2 s0`, the E12 one-peak measurements with `E11-crest-p1h` for reference, predictions P19f, P19g).

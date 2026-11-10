@@ -142,7 +142,7 @@ def execute(spec, step, results, runs_root):
         from bpinn.analysis.measure import measure
         rows, long = measure(step["select"], step["measures"], step.get("n_t", 201),
                              step.get("case", "own"), torch.device(default_device(step)),
-                             step.get("sort_by"), runs_root)
+                             step.get("sort_by"), runs_root, step.get("case_overrides", ()))
         rows.to_csv(results / step["out"], index=False)
         if step.get("long_out") and long is not None:
             long.to_csv(results / step["long_out"], index=False)

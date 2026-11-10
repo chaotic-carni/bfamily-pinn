@@ -1,0 +1,11 @@
+# ch_nonlocal.yaml plus the field_data term (supervised points from the exact reference; needs a
+# case with n_data > 0, e.g. ++case.n_data=2000).
+terms:
+  - name: ch_nonlocal
+    weight: 1.0
+  - name: ch_ic
+    weight: 1.0
+  - name: ch_bc
+    weight: 1.0
+  - name: field_data
+    weight: 1.0
