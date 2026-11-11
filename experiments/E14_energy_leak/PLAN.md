@@ -67,3 +67,15 @@ These are genuine guesses. P21b and P21e are the ones that matter, and either co
 - **Configs.** Every run's composed config was compared with the saved `config.yaml` of `E12-u-p2 s0`: they differ only in `stall_fallback: float64` (`peakon_fast2`) and, per arm, the added `ch_erate` term (weight 0.1 or 1) or the model (`mlp_kink`, `kink_units` 8, `kink_beta_init` 0.3, `kink_beta_min` 0.001).
 - **Measurements** (step `e14`, 401 times, each run on its own case): the E12 two-peak set; `loss_terms` also gives `ch_erate`; `tip_width` (`eps_mean`, tallest crest, $t\in[0,T]$ as in D1); `energy_budget` (161 times, nx 4801); `kink_beta` (min and median of `kink_beta_final`, NaN for runs without kink units).
 - **Smoke test** (chain step 5): 30 Adam steps plus 3 L-BFGS outer steps of each arm's seed-0 run, `family=sandbox`, `eval_every=0`, `log_every=1`, `ckpt_every=0`. s/step comes from `metrics.csv` `time_s`. Peak memory is recorded three ways: `gpu_mem_alloc_peak` and `gpu_mem_reserved_peak` from `meta.json`, and the peak of `nvidia-smi` used memory sampled every 0.5 s during the run (whole device, CUDA context included). The 4500 MiB limit is applied to the largest of these. The results and any change are appended below by the chain.
+
+## Smoke test (chain, 2026-11-11 10:09)
+
+30 Adam steps + 3 L-BFGS outer steps per arm (seed-0 overrides, `family=sandbox`). Peak = the largest of the allocated and reserved peaks (`meta.json`) and the sampled `nvidia-smi` used memory (whole device, before the run: see column). Limit 4500 MiB.
+
+| run | status | s/Adam step | s/L-BFGS outer step | alloc peak (MiB) | reserved peak (MiB) | nvidia-smi peak (MiB) | nvidia-smi before (MiB) | fits |
+|---|---|---|---|---|---|---|---|---|
+| erate01 | finished | 0.1712 | 4.265 | 992 | 1044 | 1189 | 0 | yes |
+| erate1 | finished | 0.1706 | 4.218 | 992 | 1044 | 1189 | 0 | yes |
+| kink | finished | 0.1464 | 3.704 | 576 | 602 | 749 | 0 | yes |
+
+Change: none.
