@@ -14,7 +14,7 @@ from omegaconf import OmegaConf
 
 from bpinn.data.peakon_field import peakon_field_case
 from bpinn.diagnostics.fields import peakon_field
-from bpinn.losses.ch_field import (ch_erate_chunked, ch_erate_of_field, energy_rate_of_field, energy_rate_rows,
+from bpinn.losses.ch_field import (ch_erate_chunked, ch_erate_of_field, energy_rate_of_field, erate_E0, energy_rate_rows,
                                    erate_rows, model_field, nonlocal_weights, peakon_energy)
 from bpinn.models.mlp import MLP, KinkMLP
 from bpinn.training.trainer import loss_and_backward
@@ -60,7 +60,7 @@ def test_exact_peakon_has_zero_energy_rate(float64):
     cfg = OmegaConf.merge(OmegaConf.load(REPO / "configs/case/peakon1_field_nl.yaml"),
                           {"nl_times": "uniform", "nl_nt": 81})
     batch = peakon_field_case(cfg, "cpu")
-    assert batch["erate_E0"] == pytest.approx(2.0)                   # 2 p^2, p = 1
+    assert "erate_E0" not in batch and erate_E0(batch) == pytest.approx(2.0)   # 2 p^2, p = 1
     assert len(erate_rows(batch)) == 81
     value = ch_erate_of_field(peakon_field(1.0, 0), batch).item()
     rates = energy_rate_of_field(peakon_field(1.0, 0), batch)

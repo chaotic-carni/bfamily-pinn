@@ -58,8 +58,9 @@ $dE/dt=2\int m\,R\,dx$ with $m=u-u_{xx}$ and R the residual above, $E=\int(u^2+u
 $L_E=\frac1{n_t}\sum_k\big(2\int m R\,dx|_{t_k}/E_0\big)^2$ over erate_nt (batch key, case key
 erate_nt, default 81) uniform times taken from the nonlocal times (which must be uniform, with
 nl_nt - 1 a multiple of erate_nt - 1), on the nl_x grid (trapezoid in x, P_x by nl_w); u, u_x, u_t,
-u_xx by autograd, the products, P_x and the integral in float64. $E_0$ (batch key erate_E0) is the
-exact energy of the initial data, $2\sum_{ij}p_ip_je^{-|q_i-q_j|}$ for a peakon sum (whole line). Each
+u_xx by autograd, the products, P_x and the integral in float64. $E_0$ is the exact energy of the initial
+data, $2\sum_{ij}p_ip_je^{-|q_i-q_j|}$ for the peakon sum of batch keys q0, p0 (whole line; batch key
+erate_E0 overrides it). Each
 time's contribution depends on that time's row only, so with nl_chunk > 0 the term is evaluated in
 chunks of whole time rows (at most nl_chunk points, at least one row) and trained with
 ch_erate_chunked (registry TWO_PASS): every chunk's part is back-propagated on its own, which is the
