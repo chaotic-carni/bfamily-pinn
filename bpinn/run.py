@@ -140,6 +140,8 @@ def main(cfg):
               ckpt_path=resume_path, ckpt_extra={"config_hash": chash}, resume=resume,
               stats=stats)
         save_checkpoint(model, run_dir)
+        if hasattr(model, "final_meta"):
+            meta.update(model.final_meta())   # e.g. kink_beta_final of mlp_kink
 
         arrays, final = final_evaluation(model ,batch, terms, cfg, device)
         if callback is not None:

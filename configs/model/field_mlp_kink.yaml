@@ -1,0 +1,11 @@
+# field_mlp (64x4 tanh) plus kink_units smooth kink units s = sqrt(h^2 + beta^2) - beta on the last
+# hidden features, with learnable beta = softplus(rho) + kink_beta_min (bpinn/models/mlp.py, KinkMLP).
+name: mlp_kink
+in_dim: 2
+out_dim: 1
+width: 64
+depth: 4
+activation: tanh
+kink_units: 8
+kink_beta_init: 0.3
+kink_beta_min: 1.0e-3
