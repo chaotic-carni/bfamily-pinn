@@ -52,6 +52,18 @@ $W_t$ at (nl_t) x (nodes), then on each time row $U=A_xW$, $U_x=W$, $U_t=A_xW_t$
 trapezoid sum in x, taken at the nl_x nodes), so $g_W=A_x^\top g_U+g_{U_x}$, $g_{W_t}=A_x^\top g_{U_t}$
 by autograd; pass 2 back-propagates $\sum(g_Ww+g_{W_t}w_t)$ over node chunks. Evaluated without
 the two-pass gradient (nonlocal_fields), the ux representation is chunked over times, not x.
+
+Energy-rate term ch_erate (field_rep u only). For a field decaying at the ends,
+$dE/dt=2\int m\,R\,dx$ with $m=u-u_{xx}$ and R the residual above, $E=\int(u^2+u_x^2)dx$. The term is
+$L_E=\frac1{n_t}\sum_k\big(2\int m R\,dx|_{t_k}/E_0\big)^2$ over erate_nt (batch key, case key
+erate_nt, default 81) uniform times taken from the nonlocal times (which must be uniform, with
+nl_nt - 1 a multiple of erate_nt - 1), on the nl_x grid (trapezoid in x, P_x by nl_w); u, u_x, u_t,
+u_xx by autograd, the products, P_x and the integral in float64. $E_0$ (batch key erate_E0) is the
+exact energy of the initial data, $2\sum_{ij}p_ip_je^{-|q_i-q_j|}$ for a peakon sum (whole line). Each
+time's contribution depends on that time's row only, so with nl_chunk > 0 the term is evaluated in
+chunks of whole time rows (at most nl_chunk points, at least one row) and trained with
+ch_erate_chunked (registry TWO_PASS): every chunk's part is back-propagated on its own, which is the
+exact gradient; values without the gradient are computed chunk by chunk and detached.
 """
 
 import math
@@ -622,12 +634,102 @@ ch_nonlocal_two_pass.active = lambda batch: nl_chunk(batch) > 0
 TWO_PASS.add("ch_nonlocal", ch_nonlocal_two_pass)
 
 
+ERATE_NT = 81  # default number of ch_erate times
+
+
+def peakon_energy(q, p):
+    r"""$E=\int(u^2+u_x^2)dx$ over the real line of $u=\sum_ip_ie^{-|x-q_i|}$: $2\sum_{ij}p_ip_je^{-|q_i-q_j|}$."""
+    q, p = np.asarray(q, dtype=float), np.asarray(p, dtype=float)
+    return float(2.0 * (p[:, None] * p[None, :] * np.exp(-np.abs(q[:, None] - q[None, :]))).sum())
+
+
+def erate_rows(batch):
+    """Indices into nl_t of the erate_nt uniform times of ch_erate."""
+    if grid_rep(batch):
+        raise ValueError("ch_erate supports field_rep u only")
+    t_in = batch["nl_t"][:, 0].detach()
+    t = t_in.to(torch.float64).cpu().numpy()
+    nt, n = len(t), int(batch.get("erate_nt", ERATE_NT))
+    tol = (1e-9 if t_in.dtype == torch.float64 else 1e-5) * batch["t_max"]
+    uniform = np.allclose(t, np.linspace(0.0, batch["t_max"], nt), rtol=0.0, atol=tol)
+    if not uniform or n < 2 or (nt - 1) % (n - 1) != 0:
+        raise ValueError(f"ch_erate needs uniform nl_times with nl_nt - 1 a multiple of erate_nt - 1 "
+                         f"(nl_nt {nt}, erate_nt {n})")
+    return list(range(0, nt, (nt - 1) // (n - 1)))
+
+
+def _row_chunks(rows, batch, chunk):
+    step = max(1, chunk // batch["nl_x"].shape[0]) if chunk > 0 else len(rows)
+    return [rows[i:i + step] for i in range(0, len(rows), step)]
+
+
+def trapezoid_weights_t(x):
+    """Trapezoid weights of a uniform grid x (1-D tensor), float64."""
+    h = (x[-1] - x[0]).to(torch.float64) / (len(x) - 1)
+    w = torch.full((len(x),), 1.0, dtype=torch.float64, device=x.device) * h
+    w[0] = w[-1] = 0.5 * h
+    return w
+
+
+def energy_rate_rows(u_fn, batch, rows, create_graph=False):
+    r"""$2\int m R\,dx$ (float64) at the nl_t rows `rows`, on the nl_x grid: one graph over these rows
+    (kept for the parameters if create_graph, else detached)."""
+    nx = batch["nl_x"].shape[0]
+    x = batch["nl_x"][:, 0].detach().repeat(len(rows)).reshape(-1, 1).clone().requires_grad_(True)
+    t = batch["nl_t"][rows, 0].detach().repeat_interleave(nx).reshape(-1, 1).clone().requires_grad_(True)
+    u = u_fn(x, t)
+    u_x, u_t = torch.autograd.grad(u.sum(), (x, t), create_graph=True)
+    u_xx = torch.autograd.grad(u_x.sum(), x, create_graph=create_graph)[0]
+    U, U_x, U_t, U_xx = (a.reshape(len(rows), nx).to(torch.float64) for a in (u, u_x, u_t, u_xx))
+    if not create_graph:
+        U, U_x, U_t = U.detach(), U_x.detach(), U_t.detach()
+    R = nonlocal_residual_of(U, U_x, U_t, batch)
+    return 2.0 * ((U - U_xx) * R) @ trapezoid_weights_t(batch["nl_x"][:, 0].detach())
+
+
+def erate_E0(batch):
+    return float(batch["erate_E0"]) if "erate_E0" in batch else peakon_energy(
+        batch["q0"].detach().cpu().double().numpy(), batch["p0"].detach().cpu().double().numpy())
+
+
+def energy_rate_of_field(u_fn, batch):
+    r"""$2\int mR\,dx$ at the ch_erate times (float64, detached), evaluated in row chunks."""
+    rows = erate_rows(batch)
+    return torch.cat([energy_rate_rows(u_fn, batch, r) for r in _row_chunks(rows, batch, nl_chunk(batch))])
+
+
+def ch_erate_of_field(u_fn, batch):
+    """ch_erate of a field: one graph (kept) without nl_chunk, else in row chunks, detached."""
+    if nl_chunk(batch) > 0:
+        rates = energy_rate_of_field(u_fn, batch)
+    else:
+        rates = energy_rate_rows(u_fn, batch, erate_rows(batch), create_graph=True)
+    return ((rates / erate_E0(batch)) ** 2).mean()
+
+
+def ch_erate_chunked(model, batch, cfg, weight):
+    """Exact gradient of weight * ch_erate, row chunk by row chunk (module docstring), accumulated into
+    the parameters' .grad; returns the unweighted value (detached, float64)."""
+    u_fn, rows, E0 = model_field(model, batch), erate_rows(batch), erate_E0(batch)
+    total = 0.0
+    for r in _row_chunks(rows, batch, nl_chunk(batch)):
+        part = ((energy_rate_rows(u_fn, batch, r, create_graph=True) / E0) ** 2).sum() / len(rows)
+        torch.autograd.backward(weight * part)
+        total = total + part.detach()
+    return total
+
+
+ch_erate_chunked.active = lambda batch: nl_chunk(batch) > 0
+TWO_PASS.add("ch_erate", ch_erate_chunked)
+
+
 FIELD_TERMS = {
     "ch_pde": ch_pde_of_field,
     "ch_nonlocal": ch_nonlocal_of_field,
     "ch_ic": ch_ic_of_field,
     "ch_bc": ch_bc_of_field,
     "field_data": field_data_of_field,
+    "ch_erate": ch_erate_of_field,
 }
 
 
@@ -659,3 +761,9 @@ def ch_bc(model, batch, cfg):
 def field_data(model, batch, cfg):
     """Mean squared error of u(x_d, t_d) against the exact reference wave u_d (needs case n_data > 0)."""
     return field_data_of_field(model_field(model, batch), batch)
+
+
+@LOSSES.register("ch_erate")
+def ch_erate(model, batch, cfg):
+    r"""Mean over the erate times of $(2\int m R\,dx/E_0)^2$ (module docstring; case nl_nt > 0)."""
+    return ch_erate_of_field(model_field(model, batch), batch)

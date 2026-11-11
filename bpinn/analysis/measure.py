@@ -719,6 +719,16 @@ def training_curves(ctx, columns, dropna=None, stage=None):
     return {}
 
 
+@MEASURES.register("kink_beta")
+def kink_beta(ctx):
+    """kink_beta_min and kink_beta_median of meta.json kink_beta_final (models with kink units);
+    NaN for other runs and reference rows."""
+    beta = (ctx.meta or {}).get("kink_beta_final")
+    if not beta:
+        return {"kink_beta_min": np.nan, "kink_beta_median": np.nan}
+    return {"kink_beta_min": float(np.min(beta)), "kink_beta_median": float(np.median(beta))}
+
+
 CURVE_STATS = ("first", "last", "min", "max", "mean")
 
 

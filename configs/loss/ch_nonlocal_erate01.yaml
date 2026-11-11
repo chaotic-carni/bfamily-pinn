@@ -1,0 +1,11 @@
+# ch_nonlocal.yaml plus the energy-rate term ch_erate (weight 0.1). Needs uniform nonlocal times
+# (nl_nt - 1 a multiple of the case's erate_nt - 1, default 81).
+terms:
+  - name: ch_nonlocal
+    weight: 1.0
+  - name: ch_ic
+    weight: 1.0
+  - name: ch_bc
+    weight: 1.0
+  - name: ch_erate
+    weight: 0.1

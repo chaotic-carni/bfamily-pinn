@@ -14,13 +14,15 @@ methods land in the same family and can be compared case by case. Extra keys:
     field_rep: u    # ut: the network predicts u_t, u rebuilt by the trapezoid rule on ut_nq steps;
                     # ux: the network predicts u_x, u rebuilt from x_min by the trapezoid rule on ux_nq
                     # x steps over the training domain (ux_nq a multiple of nl_nx - 1)
+    erate_nt: 81    # times of the ch_erate term (batch key erate_nt; with nl_nt > 0 the batch also holds
+                    # erate_E0, the exact energy of the initial peakon sum)
 """
 
 import numpy as np
 import torch
 
 from bpinn.data.registry import CASES, EVALUATORS, TRACKERS
-from bpinn.losses.ch_field import field_u, field_u_grid, grid_rep, nonlocal_weights
+from bpinn.losses.ch_field import field_u, field_u_grid, grid_rep, nonlocal_weights, peakon_energy
 from bpinn.physics.peakons import u_from_peakons
 from bpinn.reference.rk_solver import solve_peakons
 
@@ -102,6 +104,9 @@ def peakon_field_case(case_cfg, device):
         chunk = int(case_cfg.get("nl_chunk", 0) or 0)
         if chunk > 0:
             batch["nl_chunk"] = chunk
+        batch["erate_E0"] = peakon_energy(q0, p0)
+        if case_cfg.get("erate_nt") is not None:
+            batch["erate_nt"] = int(case_cfg.erate_nt)
     rep = case_cfg.get("field_rep", "u")
     if rep not in ("u", "ut", "ux"):
         raise ValueError(f"field_rep must be u, ut or ux, not {rep}")
