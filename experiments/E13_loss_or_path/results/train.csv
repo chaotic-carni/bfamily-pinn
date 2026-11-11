@@ -1,0 +1,13 @@
+group,run_name,run,wall_s
+E13-anchor,E13-anchor s0,runs/failure_study/2026-11-11_01-14-37_mlp_peakon2_s0,1412.806725098
+E13-anchor,E13-anchor s1,runs/failure_study/2026-11-11_03-53-43_mlp_peakon2_s1,1374.0885467460012
+E13-anchor,E13-anchor s2,runs/failure_study/2026-11-11_06-34-17_mlp_peakon2_s2,1418.380687560999
+E13-W1,E13-W1 s0,runs/failure_study/2026-11-11_01-38-14_mlp_peakon2_s0,4053.7510173429996
+E13-W1,E13-W1 s1,runs/failure_study/2026-11-11_04-17-12_mlp_peakon2_s1,3980.5826695140004
+E13-W1,E13-W1 s2,runs/failure_study/2026-11-11_06-58-33_mlp_peakon2_s2,4932.935832377003
+E13-W2,E13-W2 s0,runs/failure_study/2026-11-11_02-44-31_mlp_peakon2_s0,4148.294008884
+E13-W2,E13-W2 s1,runs/failure_study/2026-11-11_05-23-46_mlp_peakon2_s1,4216.512169752999
+E13-W2,E13-W2 s2,runs/failure_study/2026-11-11_08-21-03_mlp_peakon2_s2,4296.496404091999
+E12-u-p2,E12-u-p2 s0,runs/failure_study/2026-11-10_10-48-19_mlp_peakon2_s0,1833.6841112220136
+E12-u-p2,E12-u-p2 s1,runs/failure_study/2026-11-10_12-29-04_mlp_peakon2_s1,1389.2057640479761
+E12-u-p2,E12-u-p2 s2,runs/failure_study/2026-11-10_13-56-57_mlp_peakon2_s2,1379.3258952189935
