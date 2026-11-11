@@ -1,0 +1,299 @@
+# E15: does the energy-rate penalty generalise? One tall peak and three peaks. Plan and thresholds: PLAN.md.
+# Run: python -m bpinn.sweep experiments/E15_erate_generalise/spec.yaml --jobs 1
+name: E15
+title: E15 results
+# the E14-erate01 settings (read from E14-erate01 s0's config.yaml); case per run; erate_nt the default 81 as E14
+common: [family=failure_study, model=field_mlp, optim=peakon_fast2, dtype=float64, device=cuda, eval_every=100, precision=mixed,
+         ++case.nl_chunk=120000, device_mem_fraction=0.85, ckpt_every=250]
+
+steps:
+  # order: the three-peak pair first, then one peak; seed 0, then seed 1, then seed 2
+  - {type: run, matrix: {k: [0]}, run_name: "E15-erate01-p3 s{k}", overrides: ["seed={k}", case=peakon3_field_nl_dense_iccrest, loss=ch_nonlocal_erate01]}
+  - {type: run, matrix: {k: [0]}, run_name: "E15-u-p3 s{k}", overrides: ["seed={k}", case=peakon3_field_nl_dense_iccrest, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [0]}, run_name: "E15-erate01-p1h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl_dense_iccrest, loss=ch_nonlocal_erate01]}
+  - {type: run, matrix: {k: [1]}, run_name: "E15-erate01-p3 s{k}", overrides: ["seed={k}", case=peakon3_field_nl_dense_iccrest, loss=ch_nonlocal_erate01]}
+  - {type: run, matrix: {k: [1]}, run_name: "E15-u-p3 s{k}", overrides: ["seed={k}", case=peakon3_field_nl_dense_iccrest, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [1]}, run_name: "E15-erate01-p1h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl_dense_iccrest, loss=ch_nonlocal_erate01]}
+  - {type: run, matrix: {k: [2]}, run_name: "E15-erate01-p1h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl_dense_iccrest, loss=ch_nonlocal_erate01]}
+
+  # three peaks: E15 erate and control, 401 times; crests and reference left to right (= the order of q0)
+  - type: measure
+    name: p3
+    out: p3.csv
+    long_out: p3_curves.csv
+    n_t: 401
+    select:
+      - {matrix: {k: [0, 1]}, group: E15-erate01-p3, family: failure_study,
+         run_names: ["E15-erate01-p3 s{k}"], columns: {arm: erate01, seed: "{k}", case_id: peakon3}}
+      - {matrix: {k: [0, 1]}, group: E15-u-p3, family: failure_study,
+         run_names: ["E15-u-p3 s{k}"], columns: {arm: control, seed: "{k}", case_id: peakon3}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field, total: true}
+      - {name: loss_terms, terms: [ch_nonlocal, ch_erate]}
+      - {name: peaks_trajectory, n_peaks: 3, min_height: 0.05, long: {q: "q{i}", h: "h{i}"}}
+      - {name: reference_trajectory, long: {q: "q{i}_ref", h: "h{i}_ref"}}
+      - {name: height_at, t: 0, columns: [h0_1, h0_2, h0_3]}
+      - {name: height_at, t: T, columns: [h1_T, h2_T, h3_T]}
+      - {name: position_at, t: T, columns: [q1_T, q2_T, q3_T]}
+      - {name: position_error_at, t: T, signed: true, columns: [lag1, lag2, lag3]}
+      - {name: n_missing, times_column: n_times}
+      - name: peak_position
+      - name: ic_at_crests
+      - {name: conservation, long: true}
+      - {name: drift_rate, quantity: E, windows: {E_rate_all: [0.5, 8], E_rate_pre: [0.5, 1.5],
+                                                  E_rate_coll: [1.5, 4.5], E_rate_post: [4.5, 8]}}
+      - {name: error_vs_time, at: [1, 2, 4, 6, 8]}
+      - {name: nonlocal_residual_vs_time, n_t: 401}
+      - name: right_end
+      - {name: crest_sharpness, delta: 0.05, t0: 0.5}
+      - name: tip_width
+      - {name: energy_budget, n_t: 161, nx: 4801, deltas: [0.1, 0.2, 0.5], min_height: 0.05}
+      - {name: meta, keys: {wall_s: wall_s, lbfgs_function_evals: lbfgs_function_evals,
+                            stopped_early_at: stopped_early_at, switched_to_float64_at: switched_to_float64_at,
+                            gpu_mem_reserved_peak: gpu_mem_reserved_peak}}
+
+  # one tall peak (p = 2, T = 5): E15 erate and the E12b control, 401 times
+  - type: measure
+    name: p1h
+    out: p1h.csv
+    long_out: p1h_curves.csv
+    n_t: 401
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E15-erate01-p1h, family: failure_study,
+         run_names: ["E15-erate01-p1h s{k}"], columns: {arm: erate01, seed: "{k}", case_id: peakon1p2}}
+      - {matrix: {k: [0, 1, 2]}, group: E12b-u-p1h, family: failure_study,
+         run_names: ["E12b-u-p1h s{k}"], columns: {arm: control, seed: "{k}", case_id: peakon1p2}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field, total: true}
+      - {name: loss_terms, terms: [ch_nonlocal, ch_erate]}
+      - {name: peaks_trajectory, n_peaks: 1, min_height: 0.05, long: {q: "q{i}", h: "h{i}"}}
+      - {name: reference_trajectory, long: {q: "q{i}_ref", h: "h{i}_ref"}}
+      - {name: height_at, t: 0, columns: [h0_1]}
+      - {name: height_at, t: T, columns: [h1_T]}
+      - {name: position_at, t: T, columns: [q1_T]}
+      - {name: position_error_at, t: T, signed: true, columns: [lag1]}
+      - {name: n_missing, times_column: n_times}
+      - name: peak_position
+      - name: ic_at_crests
+      - {name: conservation, long: true}
+      - {name: drift_rate, quantity: E, windows: {E_rate_all: [0.5, 5]}}
+      - {name: error_vs_time, at: [1, 2, 3, 4, 5]}
+      - {name: nonlocal_residual_vs_time, n_t: 401}
+      - name: right_end
+      - {name: crest_sharpness, delta: 0.05, t0: 0.5}
+      - name: tip_width
+      - {name: energy_budget, n_t: 161, nx: 4801, deltas: [0.1, 0.2, 0.5], min_height: 0.05}
+      - {name: meta, keys: {wall_s: wall_s, lbfgs_function_evals: lbfgs_function_evals,
+                            stopped_early_at: stopped_early_at, switched_to_float64_at: switched_to_float64_at,
+                            gpu_mem_reserved_peak: gpu_mem_reserved_peak}}
+
+  # training curves: total of each run's own loss, rel L2 every 100 steps, ch_erate
+  - type: measure
+    name: train
+    out: train.csv
+    long_out: train_curves.csv
+    select:
+      - {matrix: {k: [0, 1]}, group: E15-erate01-p3, family: failure_study, run_names: ["E15-erate01-p3 s{k}"]}
+      - {matrix: {k: [0, 1]}, group: E15-u-p3, family: failure_study, run_names: ["E15-u-p3 s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E15-erate01-p1h, family: failure_study, run_names: ["E15-erate01-p1h s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E12b-u-p1h, family: failure_study, run_names: ["E12b-u-p1h s{k}"]}
+    measures:
+      - {name: meta, keys: {wall_s: wall_s, start_rel_l2_u: init_eval.rel_l2_u, end_rel_l2_u: end_eval.rel_l2_u}}
+      - {name: training_curves, columns: [total, rel_l2_u, ch_erate]}
+
+  - type: check
+    name: summary
+
+predictions:
+  - id: P22a
+    statement: "The penalty helps one tall peak too. `rel_l2_u`, `E15-erate01-p1h` / `E12b-u-p1h`, paired by seed, threshold: all 3 $<0.8$"
+    data:
+      csv: p1h.csv
+      groupby: seed
+      agg:
+        erate01: [first, rel_l2_u, 'arm == "erate01"']
+        control: [first, rel_l2_u, 'arm == "control"']
+      post: {ratio: "erate01 / control"}
+    expect_rows: 3
+    show: [seed, erate01, control, ratio]
+    formats: {erate01: .4f, control: .4f, ratio: .4f}
+    rule: {name: all_lt, column: ratio, threshold: 0.8}
+
+  - id: P22b
+    statement: "The penalty helps three peaks. `rel_l2_u`, `E15-erate01-p3` / `E15-u-p3`, paired by seed, threshold: both $<0.6$"
+    data:
+      csv: p3.csv
+      groupby: seed
+      agg:
+        erate01: [first, rel_l2_u, 'arm == "erate01"']
+        control: [first, rel_l2_u, 'arm == "control"']
+      post: {ratio: "erate01 / control"}
+    expect_rows: 2
+    show: [seed, erate01, control, ratio]
+    formats: {erate01: .4f, control: .4f, ratio: .4f}
+    rule: {name: all_lt, column: ratio, threshold: 0.6}
+
+  - id: P22c
+    statement: "It does so by holding energy. `E_drift`, `E15-erate01-p3` vs `E15-u-p3`, paired by seed, threshold: both $<0.5\\times$ control (`ratio` $<0.5$)"
+    data:
+      csv: p3.csv
+      groupby: seed
+      agg:
+        erate01: [first, E_drift, 'arm == "erate01"']
+        control: [first, E_drift, 'arm == "control"']
+      post: {ratio: "erate01 / control"}
+    expect_rows: 2
+    show: [seed, erate01, control, ratio]
+    formats: {erate01: .4f, control: .4f, ratio: .4f}
+    rule: {name: all_lt, column: ratio, threshold: 0.5}
+
+  - id: P22d
+    statement: "The identity still holds. `budget_err`, all E15 runs, threshold: all $<0.1$"
+    data:
+      concat: [{csv: p3.csv}, {csv: p1h.csv}]
+      query: 'group.str.startswith("E15-")'
+    expect_rows: 7
+    show: [group, run_name, budget_err, dEdt_corr]
+    formats: {budget_err: .3e, dEdt_corr: .4f}
+    rule: {name: all_lt, column: budget_err, threshold: 0.1}
+
+tables:
+  - title: "three peaks: accuracy, losses, IC at the crests, heights at 0 and T, positions and lags at T (crests left to right), missing crests, crest sharpness and tip width of the tallest crest (401 times); nl_total = ch_nonlocal + ch_ic + ch_bc"
+    data: {csv: p3.csv, derive: {nl_total: "ch_nonlocal + ch_ic + ch_bc"}}
+    columns: [group, run_name, rel_l2_u, h1_rel_max, ch_nonlocal, ch_ic, ch_bc, nl_total, ch_erate, u0err_c1, u0err_c2, u0err_c3,
+              h0_1, h0_2, h0_3, h1_T, h2_T, h3_T, q1_T, q2_T, q3_T, lag1, lag2, lag3, n_missing, n_times, right_end,
+              jump_ratio_mean, eps_mean, eps_n, wall_s, gpu_mem_reserved_peak]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, ch_nonlocal: .3e, ch_ic: .3e, ch_bc: .3e, nl_total: .3e, ch_erate: .3e,
+              u0err_c1: .3e, u0err_c2: .3e, u0err_c3: .3e, h0_1: .5f, h0_2: .5f, h0_3: .5f, h1_T: .5f, h2_T: .5f, h3_T: .5f,
+              q1_T: .4f, q2_T: .4f, q3_T: .4f, lag1: .4f, lag2: .4f, lag3: .4f, right_end: .3e, jump_ratio_mean: .4f,
+              eps_mean: .4f, wall_s: .0f, gpu_mem_reserved_peak: .0f}
+  - title: "three peaks: error at t = 1, 2, 4, 6, 8, nonlocal residual at 401 times vs training times, energy and mass"
+    data: {csv: p3.csv}
+    columns: [group, run_name, err_t1, err_t2, err_t4, err_t6, err_t8, R2_dense, R2_train, R2_ratio,
+              E0_rel, E_drift, M_drift, E_rate_all, E_rate_pre, E_rate_coll, E_rate_post]
+    formats: {err_t1: .4f, err_t2: .4f, err_t4: .4f, err_t6: .4f, err_t8: .4f, R2_dense: .3e, R2_train: .3e,
+              R2_ratio: .4f, E0_rel: .4f, E_drift: .4f, M_drift: .4f, E_rate_all: .4f, E_rate_pre: .4f,
+              E_rate_coll: .4f, E_rate_post: .4f}
+  - title: "one tall peak: accuracy, losses, IC at the crest, height at 0 and T, position and lag at T, crest sharpness, tip width (401 times); nl_total = ch_nonlocal + ch_ic + ch_bc"
+    data: {csv: p1h.csv, derive: {nl_total: "ch_nonlocal + ch_ic + ch_bc"}}
+    columns: [group, run_name, rel_l2_u, h1_rel_max, ch_nonlocal, ch_ic, ch_bc, nl_total, ch_erate, u0err_c1, h0_1, h1_T,
+              q1_T, lag1, n_missing, n_times, right_end, jump_ratio_mean, eps_mean, eps_n, wall_s, gpu_mem_reserved_peak]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, ch_nonlocal: .3e, ch_ic: .3e, ch_bc: .3e, nl_total: .3e, ch_erate: .3e,
+              u0err_c1: .3e, h0_1: .5f, h1_T: .5f, q1_T: .4f, lag1: .4f, right_end: .3e, jump_ratio_mean: .4f,
+              eps_mean: .4f, wall_s: .0f, gpu_mem_reserved_peak: .0f}
+  - title: "one tall peak: error at t = 1, 2, 3, 4, 5 (T = 5), nonlocal residual at 401 times vs training times, energy and mass"
+    data: {csv: p1h.csv}
+    columns: [group, run_name, err_t1, err_t2, err_t3, err_t4, err_t5, R2_dense, R2_train, R2_ratio,
+              E0_rel, E_drift, M_drift, E_rate_all]
+    formats: {err_t1: .4f, err_t2: .4f, err_t3: .4f, err_t4: .4f, err_t5: .4f, R2_dense: .3e, R2_train: .3e,
+              R2_ratio: .4f, E0_rel: .4f, E_drift: .4f, M_drift: .4f, E_rate_all: .4f}
+  - title: "energy budget (161 times, nx 4801), both cases: identity check, leak and loss shares of the crest strips"
+    data: {concat: [{csv: p3.csv}, {csv: p1h.csv}]}
+    columns: [group, run_name, budget_err, dEdt_corr, dE_rel, dM_rel, leak_share_d0.1, leak_share_d0.2, leak_share_d0.5,
+              loss_share_d0.1, loss_share_d0.2, loss_share_d0.5, strip_frac_d0.1, strip_frac_d0.2, strip_frac_d0.5]
+    formats: {budget_err: .3e, dEdt_corr: .4f, dE_rel: .4f, dM_rel: .4f, leak_share_d0.1: .4f, leak_share_d0.2: .4f,
+              leak_share_d0.5: .4f, loss_share_d0.1: .4f, loss_share_d0.2: .4f, loss_share_d0.5: .4f,
+              strip_frac_d0.1: .4f, strip_frac_d0.2: .4f, strip_frac_d0.5: .4f}
+  - title: "wall_s per group (mean, min, max over seeds)"
+    data:
+      csv: train.csv
+      groupby: group
+      agg:
+        wall_mean: [mean, wall_s]
+        wall_min: [min, wall_s]
+        wall_max: [max, wall_s]
+        n: [count, wall_s]
+    columns: [group, n, wall_mean, wall_min, wall_max]
+    formats: {wall_mean: .0f, wall_min: .0f, wall_max: .0f}
+  - title: "rel L2 at the start (init_eval) and end (end_eval) of training, and wall time per run"
+    data: {csv: train.csv}
+    columns: [group, run_name, start_rel_l2_u, end_rel_l2_u, wall_s]
+    formats: {start_rel_l2_u: .4f, end_rel_l2_u: .4f, wall_s: .0f}
+
+plots:
+  - out: p3_heights.png
+    data: {csv: p3_curves.csv, merge: {csv: p3.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [h1, h2, h3]
+    panels: group
+    group: run_name
+    ref: {h1: h1_ref, h2: h2_ref, h3: h3_ref}
+  - out: p3_positions.png
+    data: {csv: p3_curves.csv, merge: {csv: p3.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [q1, q2, q3]
+    panels: group
+    group: run_name
+    ref: {q1: q1_ref, q2: q2_ref, q3: q3_ref}
+  - out: p3_energy.png
+    data: {csv: p3_curves.csv, merge: {csv: p3.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: p3_error_vs_time.png
+    data: {csv: p3_curves.csv, merge: {csv: p3.csv, by: run_name, columns: [group]}}
+    x: t
+    y: err_t
+    panels: group
+    group: run_name
+  - out: p3_tip_width.png
+    data: {csv: p3_curves.csv, merge: {csv: p3.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [eps1, eps2, eps3]
+    panels: group
+    group: run_name
+  - out: p3_jump_ratio.png
+    data: {csv: p3_curves.csv, merge: {csv: p3.csv, by: run_name, columns: [group]}}
+    x: t
+    y: jump_ratio
+    panels: group
+    group: run_name
+  - out: p1h_heights.png
+    data: {csv: p1h_curves.csv, merge: {csv: p1h.csv, by: run_name, columns: [group]}}
+    x: t
+    y: h1
+    panels: group
+    group: run_name
+    ref: {h1: h1_ref}
+  - out: p1h_positions.png
+    data: {csv: p1h_curves.csv, merge: {csv: p1h.csv, by: run_name, columns: [group]}}
+    x: t
+    y: q1
+    panels: group
+    group: run_name
+    ref: {q1: q1_ref}
+  - out: p1h_energy.png
+    data: {csv: p1h_curves.csv, merge: {csv: p1h.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: p1h_error_vs_time.png
+    data: {csv: p1h_curves.csv, merge: {csv: p1h.csv, by: run_name, columns: [group]}}
+    x: t
+    y: err_t
+    panels: group
+    group: run_name
+  - out: p1h_jump_ratio.png
+    data: {csv: p1h_curves.csv, merge: {csv: p1h.csv, by: run_name, columns: [group]}}
+    x: t
+    y: jump_ratio
+    panels: group
+    group: run_name
+  - out: train_curves.png
+    data: {csv: train_curves.csv, merge: {csv: train.csv, by: run_name, columns: [group]}, query: 'total == total'}
+    x: step
+    y: total
+    panels: group
+    group: run_name
+    logy: true
+  - out: train_rel_l2_vs_step.png
+    data: {csv: train_curves.csv, merge: {csv: train.csv, by: run_name, columns: [group]}, query: 'rel_l2_u == rel_l2_u'}
+    x: step
+    y: rel_l2_u
+    panels: group
+    group: run_name
+    logy: true

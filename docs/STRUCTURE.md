@@ -49,7 +49,7 @@ bfamily-pinn/
 ├── configs/
 │   ├── config.yaml               defaults and top-level settings (seed, dtype, init_from, eval_every, precision, ckpt_every, device_mem_fraction, ...)
 │   ├── family/                   holden_raynaud, sandbox, failure_study
-│   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (fit by data), *_field_nl[_hard] (nonlocal grid), peakon2sep / peakon1p2 / peakon1T8 _field_nl (other peakon data), peakon2 / peakon1p2 _field_nl_dense (uniform nonlocal times) and _field_nl_ut (u_t representation), peakon2 / peakon1p2 _field_nl_dense_iccrest (IC points at the crests) and _field_nl_dense_icdense (4000 IC points), peakon2 / peakon1p2 _field_nl_dense_iccrest_ux (u_x representation), toy_sin
+│   ├── case/                     peakon1..12 (ODE-PINN), *_field / *_field_hard (field PINN), *_field[_hard]_data (fit by data), *_field_nl[_hard] (nonlocal grid), peakon2sep / peakon1p2 / peakon1T8 _field_nl (other peakon data), peakon2 / peakon1p2 _field_nl_dense (uniform nonlocal times) and _field_nl_ut (u_t representation), peakon2 / peakon1p2 _field_nl_dense_iccrest (IC points at the crests) and _field_nl_dense_icdense (4000 IC points), peakon2 / peakon1p2 _field_nl_dense_iccrest_ux (u_x representation), peakon3_field_nl_dense_iccrest (three peaks, crest IC), toy_sin
 │   ├── model/                    mlp, field_mlp, field_mlp_kink (field_mlp plus smooth kink units), ode_pinn
 │   ├── loss/                     toy, peakon_ode, peakon_ode_H, ch_field, ch_field_hard, ch_nonlocal, ch_nonlocal_hard, ch_nonlocal_ic10 (IC weight 10), ch_nonlocal_data (ch_nonlocal + field_data), ch_nonlocal_erate01 / ch_nonlocal_erate1 (ch_nonlocal + ch_erate 0.1 / 1), field_data
 │   └── optim/                    adam, lbfgs, adam_lbfgs, peakon, peakon_long (3x the peakon iterations), peakon_adam / peakon_lbfgs (the two peakon stages alone, for stage-only training), peakon_fast (peakon with the L-BFGS options chosen by R05, variant L4), peakon_fast2 (peakon_fast with stall_fallback: float64, R06)
@@ -75,7 +75,8 @@ bfamily-pinn/
 │   ├── E12b_ux_reruns/           the six E12 one-peak runs again with optim=peakon_fast2 (stall fallback), plus a rerun check of a never-stalled two-peak run (same layout as E01)
 │   ├── D1_energy_budget/         energy and mass budget $dE/dt=2\int mR\,dx$ of trained networks, crest-strip shares of the leak and of the loss, tip width; no training (same layout as E01)
 │   ├── E13_loss_or_path/         loss or path: L-BFGS-only float64 training from near-true starts (E03 data fits, and anchored fits trained with the first-order loss plus data) (same layout as E01)
-│   └── E14_energy_leak/          two ways to stop the energy leak: the energy-rate penalty ch_erate (weights 0.1, 1) and kink units (field_mlp_kink) against the E12 control (same layout as E01)
+│   ├── E14_energy_leak/          two ways to stop the energy leak: the energy-rate penalty ch_erate (weights 0.1, 1) and kink units (field_mlp_kink) against the E12 control (same layout as E01)
+│   └── E15_erate_generalise/     the energy-rate penalty (0.1) on one tall peak (vs E12b-u-p1h) and on three peaks (peakon3, vs a control trained here) (same layout as E01)
 ├── reports/holden_raynaud/       summary tables and figures of the holden_raynaud family
 ├── tests/                        pytest suite (section 10)
 └── docs/STRUCTURE.md             this document
@@ -353,6 +354,7 @@ The ODE right-hand side is written once, in PyTorch, and used both by the refere
 - the full pipeline: a short run from the command line writes every file; a forced failure is recorded as failed; archive and undo work;
 - diagnostics: residual and loss of analytic fields, peak tracking (`test_trajectory.py`), conservation (`test_conservation.py`), loss comparison (`test_loss_compare.py`), field scan (`test_field_scan.py`);
 - the energy-rate term (`test_energy_rate.py`): $2\int mR\,dx$ equals the analytic $dE/dt$ of a growing Gaussian ($10^{-4}$ relative) and is 0 for a translating Gaussian and the exact peakon; row-chunked gradient equals the single graph ($10^{-10}$) for `mlp` and `mlp_kink`, also through the trainer with `ch_nonlocal`; a short CLI run with `ch_erate`, kink units, `peakon_fast2` and mixed precision;
+- three peakons (`test_three_peakons.py`): the case `peakon3_field_nl_dense_iccrest` has an RK reference that keeps the order (gaps > 1) and conserves $H$, its training domain is $[\min q_0-8,\max q(T)+8]$, the exact field has `ch_erate` 0 and $E_0=2\sum_{ij}p_ip_je^{-|q_i-q_j|}$, and the crest measures handle three crests on it (no missing crest, lags $<10^{-3}$, heights within $2\times10^{-3}$ of the reference, IC errors $<10^{-12}$, crest jump ratio $\approx e^{-\delta}$, tip width 0, energy-budget strips); `test_new_peakon_cases` and `test_crest_layout` include it;
 - the kink model (`test_kink_model.py`): equals `field_mlp` with $b=0$, a unit approximates $|h|$ to $\beta_{min}$, finite derivatives at $h=0$, two-pass `ch_nonlocal` gradient ($10^{-10}$), the `kink_beta` measure;
 - the chunked nonlocal term (`test_nl_chunk.py`): two-pass gradient equals the single-graph gradient ($10^{-12}$ relative) for `field_rep` `u`, `ut` and `ux` and several `nl_chunk` values (some not dividing the point count), same loss value; 20 Adam + 3 L-BFGS steps give the same weights ($10^{-10}$); chunked evaluation equals the single graph; defaults unchanged; float32 times are nodes; mixed precision with chunks;
 - IC layouts (`test_ic_crests.py`): the uniform layout is the old batch; the crest layout contains every $q_{0,i}$, has $n_{ic}+41\times$(crests) points on the E11 cases, is sorted, has `u_ic` $=u_0$, changes nothing else, clips to the domain; `ic_at_crests` on the exact field has errors $<10^{-12}$;
@@ -720,6 +722,11 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 ---
 
 ## Changelog
+
+**2026-11-11: E15: peakon3 crest-IC case, spec and plan**
+- Case `configs/case/peakon3_field_nl_dense_iccrest.yaml`: `peakon2_field_nl_dense_iccrest` with `id: peakon3`, three peakons $q_0=(0,3,6)$, $p_0=(2,1,0.5)$, $T=8$. No code change: every measure already handles any number of crests.
+- `tests/test_three_peakons.py`; `peakon3_field_nl_dense_iccrest` added to `test_new_peakon_cases` (exact-field `ch_nonlocal` $<10^{-5}$) and `test_crest_layout`.
+- `experiments/E15_erate_generalise/`: `PLAN.md` (brief E15 sections 0, 2 and 3, implementation notes) and `spec.yaml` (`E15-erate01-p3`, `E15-u-p3` × 2 seeds, `E15-erate01-p1h` × 3 seeds; measure steps `p3` and `p1h` with per-crest heights, positions and lags, the E14 set, `E12b-u-p1h` as the one-peak control; predictions P22a–P22d).
 
 **2026-11-11: E14: E_0 from q0, p0**
 - `ch_erate`: $E_0$ is computed from the batch keys `q0`, `p0` (`erate_E0`); `peakon_field` no longer adds a batch key `erate_E0`, so its nonlocal batch keys are unchanged (`tests/test_nonlocal.py`).

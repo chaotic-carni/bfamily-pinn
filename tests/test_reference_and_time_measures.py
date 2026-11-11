@@ -156,6 +156,8 @@ def test_measure_reference_entry(float64, tmp_path):
     ("peakon2sep_field_nl", "peakon2_field_nl", {"id": "peakon2sep", "p0": [0.5, 2.0]}),
     ("peakon1p2_field_nl", "peakon1_field_nl", {"id": "peakon1p2", "p0": [2.0], "t_max": 5.0}),
     ("peakon1T8_field_nl", "peakon1_field_nl", {"id": "peakon1T8", "p0": [1.0], "t_max": 8.0}),
+    ("peakon3_field_nl_dense_iccrest", "peakon2_field_nl_dense_iccrest",
+     {"id": "peakon3", "n_peakons": 3, "q0": [0.0, 3.0, 6.0], "p0": [2.0, 1.0, 0.5]}),
 ])
 def test_new_peakon_cases(float64, name, parent, changed):
     new = OmegaConf.to_container(OmegaConf.load(REPO / f"configs/case/{name}.yaml"))

@@ -46,7 +46,8 @@ def test_uniform_layout_is_the_old_batch(float64, name):
     assert torch.equal(default["x_ic"], torch.linspace(x_min, x_max, cfg.n_ic).reshape(-1, 1))
 
 
-@pytest.mark.parametrize("name", ["peakon2_field_nl_dense_iccrest", "peakon1p2_field_nl_dense_iccrest"])
+@pytest.mark.parametrize("name", ["peakon2_field_nl_dense_iccrest", "peakon1p2_field_nl_dense_iccrest",
+                                  "peakon3_field_nl_dense_iccrest"])
 def test_crest_layout(float64, name):
     cfg = load(name)
     batch = peakon_field_case(cfg, "cpu")
