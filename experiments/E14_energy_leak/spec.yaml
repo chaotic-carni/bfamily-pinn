@@ -1,0 +1,271 @@
+# E14: two ways to stop the energy leak (energy-rate penalty, kink units). Plan and thresholds: PLAN.md.
+# Run: python -m bpinn.sweep experiments/E14_energy_leak/spec.yaml --jobs 1
+name: E14
+title: E14 results
+# the E12 control settings (read from E12-u-p2 s0's config.yaml), except optim=peakon_fast2
+common: [family=failure_study, model=field_mlp, optim=peakon_fast2, dtype=float64, device=cuda, eval_every=100, precision=mixed,
+         case=peakon2_field_nl_dense_iccrest, ++case.nl_chunk=120000, device_mem_fraction=0.85, ckpt_every=250]
+
+steps:
+  # order: erate01, erate1, kink for seed 0, then seed 1, then seed 2
+  - {type: run, matrix: {k: [0]}, run_name: "E14-erate01 s{k}", overrides: ["seed={k}", loss=ch_nonlocal_erate01]}
+  - {type: run, matrix: {k: [0]}, run_name: "E14-erate1 s{k}", overrides: ["seed={k}", loss=ch_nonlocal_erate1]}
+  - {type: run, matrix: {k: [0]}, run_name: "E14-kink s{k}", overrides: ["seed={k}", model=field_mlp_kink, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [1]}, run_name: "E14-erate01 s{k}", overrides: ["seed={k}", loss=ch_nonlocal_erate01]}
+  - {type: run, matrix: {k: [1]}, run_name: "E14-erate1 s{k}", overrides: ["seed={k}", loss=ch_nonlocal_erate1]}
+  - {type: run, matrix: {k: [1]}, run_name: "E14-kink s{k}", overrides: ["seed={k}", model=field_mlp_kink, loss=ch_nonlocal]}
+  - {type: run, matrix: {k: [2]}, run_name: "E14-erate01 s{k}", overrides: ["seed={k}", loss=ch_nonlocal_erate01]}
+  - {type: run, matrix: {k: [2]}, run_name: "E14-erate1 s{k}", overrides: ["seed={k}", loss=ch_nonlocal_erate1]}
+  - {type: run, matrix: {k: [2]}, run_name: "E14-kink s{k}", overrides: ["seed={k}", model=field_mlp_kink, loss=ch_nonlocal]}
+
+  # every E14 run and the E12 control, each on its own case (all peakon2_field_nl_dense_iccrest), 401 times
+  - type: measure
+    name: e14
+    out: e14.csv
+    long_out: e14_curves.csv
+    n_t: 401
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E14-erate01, family: failure_study,
+         run_names: ["E14-erate01 s{k}"], columns: {arm: erate01, seed: "{k}"}}
+      - {matrix: {k: [0, 1, 2]}, group: E14-erate1, family: failure_study,
+         run_names: ["E14-erate1 s{k}"], columns: {arm: erate1, seed: "{k}"}}
+      - {matrix: {k: [0, 1, 2]}, group: E14-kink, family: failure_study,
+         run_names: ["E14-kink s{k}"], columns: {arm: kink, seed: "{k}"}}
+      - {matrix: {k: [0, 1, 2]}, group: E12-u-p2, family: failure_study,
+         run_names: ["E12-u-p2 s{k}"], columns: {arm: control, seed: "{k}"}}
+    measures:
+      - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
+      - {name: loss_terms, loss: ch_field, total: true}
+      - {name: loss_terms, terms: [ch_nonlocal, ch_erate]}
+      - {name: peaks_trajectory, n_peaks: 2, min_height: 0.05, long: {q: "q{i}", h: "h{i}"}}
+      - {name: reference_trajectory, long: {q: "q{i}_ref", h: "h{i}_ref"}}
+      - {name: height_at, t: 0, columns: [h0_front, h0_rear]}
+      - {name: position_at, t: T, columns: [q1_T, q2_T]}
+      - {name: position_error_at, t: T, signed: true, columns: [lag_rear, lag_front]}
+      - {name: n_missing, t0: 1, t1: 7, times_column: n_times}
+      - name: peak_position
+      - name: ic_at_crests
+      - {name: conservation, long: true}
+      - {name: drift_rate, quantity: E, windows: {E_rate_all: [0.5, 8], E_rate_coll: [2.5, 4],
+                                                  E_rate_pre: [0.5, 2.5], E_rate_post: [4, 8]}}
+      - {name: error_vs_time, at: [1, 2, 4, 6, 8]}
+      - {name: nonlocal_residual_vs_time, n_t: 401}
+      - name: right_end
+      - {name: crest_sharpness, delta: 0.05, t0: 0.5}
+      - name: tip_width
+      - {name: energy_budget, n_t: 161, nx: 4801, deltas: [0.1, 0.2, 0.5], min_height: 0.05}
+      - name: kink_beta
+      - {name: meta, keys: {wall_s: wall_s, lbfgs_function_evals: lbfgs_function_evals,
+                            stopped_early_at: stopped_early_at, switched_to_float64_at: switched_to_float64_at,
+                            gpu_mem_reserved_peak: gpu_mem_reserved_peak}}
+
+  # training curves: total of each run's own loss, and rel L2 every 100 steps
+  - type: measure
+    name: train
+    out: train.csv
+    long_out: train_curves.csv
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E14-erate01, family: failure_study, run_names: ["E14-erate01 s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E14-erate1, family: failure_study, run_names: ["E14-erate1 s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E14-kink, family: failure_study, run_names: ["E14-kink s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E12-u-p2, family: failure_study, run_names: ["E12-u-p2 s{k}"]}
+    measures:
+      - {name: meta, keys: {wall_s: wall_s, start_rel_l2_u: init_eval.rel_l2_u, end_rel_l2_u: end_eval.rel_l2_u}}
+      - {name: training_curves, columns: [total, rel_l2_u, ch_erate]}
+
+  - type: check
+    name: summary
+
+predictions:
+  - id: P21a
+    statement: "The energy-rate penalty (0.1) reduces the leak. `E_drift`, `erate01` vs control, paired by seed, threshold: all 3 $<0.5\\times$ control (`ratio` = erate01 / control $<0.5$)"
+    data:
+      csv: e14.csv
+      groupby: seed
+      agg:
+        erate01: [first, E_drift, 'arm == "erate01"']
+        control: [first, E_drift, 'arm == "control"']
+      post: {ratio: "erate01 / control"}
+    expect_rows: 3
+    show: [seed, erate01, control, ratio]
+    formats: {erate01: .4f, control: .4f, ratio: .4f}
+    rule: {name: all_lt, column: ratio, threshold: 0.5}
+
+  - id: P21b
+    statement: "...and lowers the error. `rel_l2_u`, `erate01` / control, paired by seed, threshold: all 3 $<0.8$"
+    data:
+      csv: e14.csv
+      groupby: seed
+      agg:
+        erate01: [first, rel_l2_u, 'arm == "erate01"']
+        control: [first, rel_l2_u, 'arm == "control"']
+      post: {ratio: "erate01 / control"}
+    expect_rows: 3
+    show: [seed, erate01, control, ratio]
+    formats: {erate01: .4f, control: .4f, ratio: .4f}
+    rule: {name: all_lt, column: ratio, threshold: 0.8}
+
+  - id: P21c
+    statement: "A stronger penalty (1) holds energy even better. `E_drift`, `erate1` vs control, paired by seed, threshold: all 3 $<0.3\\times$ control (`ratio` $<0.3$)"
+    data:
+      csv: e14.csv
+      groupby: seed
+      agg:
+        erate1: [first, E_drift, 'arm == "erate1"']
+        control: [first, E_drift, 'arm == "control"']
+      post: {ratio: "erate1 / control"}
+    expect_rows: 3
+    show: [seed, erate1, control, ratio]
+    formats: {erate1: .4f, control: .4f, ratio: .4f}
+    rule: {name: all_lt, column: ratio, threshold: 0.3}
+
+  - id: P21d
+    statement: "Kink units make the tips sharper. `eps_mean`, `kink` vs control, paired by seed, threshold: all 3 $<0.7\\times$ control (`ratio` $<0.7$)"
+    data:
+      csv: e14.csv
+      groupby: seed
+      agg:
+        kink: [first, eps_mean, 'arm == "kink"']
+        control: [first, eps_mean, 'arm == "control"']
+      post: {ratio: "kink / control"}
+    expect_rows: 3
+    show: [seed, kink, control, ratio]
+    formats: {kink: .4f, control: .4f, ratio: .4f}
+    rule: {name: all_lt, column: ratio, threshold: 0.7}
+
+  - id: P21e
+    statement: "...and lower the error. `rel_l2_u`, `kink` / control, paired by seed, threshold: all 3 $<0.8$"
+    data:
+      csv: e14.csv
+      groupby: seed
+      agg:
+        kink: [first, rel_l2_u, 'arm == "kink"']
+        control: [first, rel_l2_u, 'arm == "control"']
+      post: {ratio: "kink / control"}
+    expect_rows: 3
+    show: [seed, kink, control, ratio]
+    formats: {kink: .4f, control: .4f, ratio: .4f}
+    rule: {name: all_lt, column: ratio, threshold: 0.8}
+
+  - id: P21f
+    statement: "The identity still holds on the new networks. `budget_err`, all `erate` runs, threshold: all $<0.1$"
+    data: {csv: e14.csv, query: 'arm in ["erate01", "erate1"]'}
+    expect_rows: 6
+    show: [group, run_name, budget_err, dEdt_corr]
+    formats: {budget_err: .3e, dEdt_corr: .4f}
+    rule: {name: all_lt, column: budget_err, threshold: 0.1}
+
+tables:
+  - title: "accuracy, losses, starting heights, IC at the crests, lag at T, tip width, crest sharpness, kink beta (each run on its own case, 401 times); nl_total = ch_nonlocal + ch_ic + ch_bc"
+    data: {csv: e14.csv, derive: {nl_total: "ch_nonlocal + ch_ic + ch_bc"}}
+    columns: [group, run_name, rel_l2_u, h1_rel_max, ch_nonlocal, ch_ic, ch_bc, nl_total, ch_erate, h0_front, h0_rear,
+              u0err_c1, u0err_c2, q1_T, q2_T, lag_front, lag_rear, n_missing, n_times, right_end, eps_mean, eps_n,
+              jump_ratio_mean, kink_beta_min, kink_beta_median, wall_s, gpu_mem_reserved_peak]
+    formats: {rel_l2_u: .4f, h1_rel_max: .4f, ch_nonlocal: .3e, ch_ic: .3e, ch_bc: .3e, nl_total: .3e, ch_erate: .3e,
+              h0_front: .5f, h0_rear: .5f, u0err_c1: .3e, u0err_c2: .3e, q1_T: .4f, q2_T: .4f, lag_front: .4f,
+              lag_rear: .4f, right_end: .3e, eps_mean: .4f, jump_ratio_mean: .4f, kink_beta_min: .3e,
+              kink_beta_median: .3e, wall_s: .0f, gpu_mem_reserved_peak: .0f}
+  - title: "time-resolved measures (error at chosen times, nonlocal residual at 401 times vs training times, energy)"
+    data: {csv: e14.csv}
+    columns: [group, run_name, err_t1, err_t2, err_t4, err_t6, err_t8, R2_dense, R2_train, R2_ratio,
+              E0_rel, E_drift, M_drift, E_rate_all, E_rate_pre, E_rate_coll, E_rate_post]
+    formats: {err_t1: .4f, err_t2: .4f, err_t4: .4f, err_t6: .4f, err_t8: .4f, R2_dense: .3e, R2_train: .3e,
+              R2_ratio: .4f, E0_rel: .4f, E_drift: .4f, M_drift: .4f, E_rate_all: .4f, E_rate_pre: .4f,
+              E_rate_coll: .4f, E_rate_post: .4f}
+  - title: "energy budget (161 times, nx 4801): identity check, leak and loss shares of the crest strips"
+    data: {csv: e14.csv}
+    columns: [group, run_name, budget_err, dEdt_corr, dE_rel, dM_rel, leak_share_d0.1, leak_share_d0.2, leak_share_d0.5,
+              loss_share_d0.1, loss_share_d0.2, loss_share_d0.5, strip_frac_d0.1, strip_frac_d0.2, strip_frac_d0.5]
+    formats: {budget_err: .3e, dEdt_corr: .4f, dE_rel: .4f, dM_rel: .4f, leak_share_d0.1: .4f, leak_share_d0.2: .4f,
+              leak_share_d0.5: .4f, loss_share_d0.1: .4f, loss_share_d0.2: .4f, loss_share_d0.5: .4f,
+              strip_frac_d0.1: .4f, strip_frac_d0.2: .4f, strip_frac_d0.5: .4f}
+  - title: "energy held while the error worsens? per seed: `E_drift` and `rel_l2_u` of each erate arm and the control; flag = 1 if E_drift < control and rel_l2_u > control"
+    data:
+      csv: e14.csv
+      groupby: seed
+      agg:
+        c_drift: [first, E_drift, 'arm == "control"']
+        c_rel: [first, rel_l2_u, 'arm == "control"']
+        e01_drift: [first, E_drift, 'arm == "erate01"']
+        e01_rel: [first, rel_l2_u, 'arm == "erate01"']
+        e1_drift: [first, E_drift, 'arm == "erate1"']
+        e1_rel: [first, rel_l2_u, 'arm == "erate1"']
+      post: {flag_erate01: "((e01_drift < c_drift) & (e01_rel > c_rel)) * 1",
+             flag_erate1: "((e1_drift < c_drift) & (e1_rel > c_rel)) * 1"}
+    columns: [seed, c_drift, c_rel, e01_drift, e01_rel, flag_erate01, e1_drift, e1_rel, flag_erate1]
+    formats: {c_drift: .4f, c_rel: .4f, e01_drift: .4f, e01_rel: .4f, e1_drift: .4f, e1_rel: .4f}
+  - title: "wall_s per group (mean, min, max over seeds)"
+    data:
+      csv: train.csv
+      groupby: group
+      agg:
+        wall_mean: [mean, wall_s]
+        wall_min: [min, wall_s]
+        wall_max: [max, wall_s]
+        n: [count, wall_s]
+    columns: [group, n, wall_mean, wall_min, wall_max]
+    formats: {wall_mean: .0f, wall_min: .0f, wall_max: .0f}
+  - title: "rel L2 at the start (init_eval) and end (end_eval) of training"
+    data: {csv: train.csv}
+    columns: [group, run_name, start_rel_l2_u, end_rel_l2_u]
+    formats: {start_rel_l2_u: .4f, end_rel_l2_u: .4f}
+
+plots:
+  - out: heights.png
+    data: {csv: e14_curves.csv, merge: {csv: e14.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [h1, h2]
+    panels: group
+    group: run_name
+    ref: {h1: h1_ref, h2: h2_ref}
+  - out: positions.png
+    data: {csv: e14_curves.csv, merge: {csv: e14.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [q1, q2]
+    panels: group
+    group: run_name
+    ref: {q1: q1_ref, q2: q2_ref}
+  - out: energy.png
+    data: {csv: e14_curves.csv, merge: {csv: e14.csv, by: run_name, columns: [group]}}
+    x: t
+    y: E
+    panels: group
+    group: run_name
+  - out: dEdt_meas.png
+    data: {csv: e14_curves.csv, merge: {csv: e14.csv, by: run_name, columns: [group]}, query: 'dEdt_meas == dEdt_meas'}
+    x: t
+    y: dEdt_meas
+    panels: group
+    group: run_name
+  - out: error_vs_time.png
+    data: {csv: e14_curves.csv, merge: {csv: e14.csv, by: run_name, columns: [group]}}
+    x: t
+    y: err_t
+    panels: group
+    group: run_name
+  - out: tip_width.png
+    data: {csv: e14_curves.csv, merge: {csv: e14.csv, by: run_name, columns: [group]}}
+    x: t
+    y: [eps1, eps2]
+    panels: group
+    group: run_name
+  - out: jump_ratio.png
+    data: {csv: e14_curves.csv, merge: {csv: e14.csv, by: run_name, columns: [group]}}
+    x: t
+    y: jump_ratio
+    panels: group
+    group: run_name
+  - out: train_curves.png
+    data: {csv: train_curves.csv, merge: {csv: train.csv, by: run_name, columns: [group]}, query: 'total == total'}
+    x: step
+    y: total
+    panels: group
+    group: run_name
+    logy: true
+  - out: train_rel_l2_vs_step.png
+    data: {csv: train_curves.csv, merge: {csv: train.csv, by: run_name, columns: [group]}, query: 'rel_l2_u == rel_l2_u'}
+    x: step
+    y: rel_l2_u
+    panels: group
+    group: run_name
+    logy: true
