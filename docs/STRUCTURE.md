@@ -723,6 +723,14 @@ plots:                           # drawn by the check step, embedded in RESULTS.
 
 ## Changelog
 
+**2026-11-16: Release 0.3.0: multi-peak study E09-E15, D1**
+- Representations: case key `field_rep: u | ut | ux`; the network predicts $u$, $u_t$ (rebuilt in $t$ from $u_0$) or $u_x$ (rebuilt in $x$), with uniform nonlocal times (`nl_times: uniform`).
+- Initial condition and loss: IC points at the crests (`ic_points`), the energy-rate penalty `ch_erate` (exact chunked gradient) and the kink-unit model `mlp_kink`.
+- Local-GPU engineering: mixed precision per stage, memory cap, activation checkpointing, mid-run resume from `resume.pt` (R03); exact two-pass chunked gradient of `ch_nonlocal` (R04); L-BFGS options and `peakon_fast` (R05); float64 stall fallback and `peakon_fast2` (R06); unique run folders.
+- New measures: per-crest heights, positions and lags, error and nonlocal residual vs time, energy budget (`energy_budget`), tip width, crest sharpness, kink $eta$, training-curve statistics.
+- Experiments E09–E15, E12b and D1, and R03 and R05 validations, in `experiments/`, each with `PLAN.md`, `spec.yaml` and committed `results/`.
+- README names the three release zips (v0.1, v0.2, v0.3) and how to restore them; the v0.3 zip holds all of `runs/failure_study/`.
+
 **2026-11-11: E15: peakon3 crest-IC case, spec and plan**
 - Case `configs/case/peakon3_field_nl_dense_iccrest.yaml`: `peakon2_field_nl_dense_iccrest` with `id: peakon3`, three peakons $q_0=(0,3,6)$, $p_0=(2,1,0.5)$, $T=8$. No code change: every measure already handles any number of crests.
 - `tests/test_three_peakons.py`; `peakon3_field_nl_dense_iccrest` added to `test_new_peakon_cases` (exact-field `ch_nonlocal` $<10^{-5}$) and `test_crest_layout`.

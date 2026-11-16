@@ -99,7 +99,13 @@ runs/<family>/<date>_<time>_<model>_<case>_s<seed>/
     checkpoint.pt  model weights
 ```
 
-`runs/`, `mlruns/` and `mlflow.db` are not tracked by git. The run folders are attached to two GitHub releases as zips: `holden_raynaud_runs.zip` (release `v0.1-holden-raynaud`, the Holden-Raynaud baselines) and `failure_study_runs_v0.2.zip` (release `v0.2-failure-study`, the failure-study runs E01–E08). To restore them, unzip both inside `runs/`, giving `runs/holden_raynaud/` and `runs/failure_study/`.
+`runs/`, `mlruns/` and `mlflow.db` are not tracked by git. The run folders are attached to GitHub releases as zips:
+
+- `holden_raynaud_runs.zip` (release `v0.1-holden-raynaud`): the Holden-Raynaud baselines, `runs/holden_raynaud/`.
+- `failure_study_runs_v0.2.zip` (release `v0.2-failure-study`): the failure-study runs E01–E08, `runs/failure_study/` as of that release.
+- `failure_study_runs_v0.3.zip` (release `v0.3-multipeak`): all of `runs/failure_study/`, E01–E15, D1 and R03–R06. It replaces the v0.2 zip for that folder.
+
+To restore them, download `holden_raynaud_runs.zip` (v0.1) and `failure_study_runs_v0.3.zip` (v0.3), check the v0.3 zip with `sha256sum -c SHA256SUMS` (from the same release), and unzip both inside `runs/`, giving `runs/holden_raynaud/` and `runs/failure_study/`. `python -m bpinn.sweep experiments/<name>/spec.yaml --out <tmp>` then regenerates an experiment's results without retraining.
 
 - Summary tables and figures: `python -m bpinn.analysis.peakon_report` writes to `reports/holden_raynaud/` (tracked by git).
 - Interactive browsing: open `bpinn/analysis/explorer.ipynb`.

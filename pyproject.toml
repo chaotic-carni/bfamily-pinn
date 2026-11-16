@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 # Metadata about the package
 [project]
 name = "bpinn"
-version = "0.2.0"
+version = "0.3.0"
 description = "PINNs for the b-family multipeakon system (Holden-Raynaud 2N ODEs)"
 requires-python = ">=3.12"
 
