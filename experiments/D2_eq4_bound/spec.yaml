@@ -1,0 +1,51 @@
+# D2: the Eq. (4) bound on the paper's two-peak networks (no training). Plan: PLAN.md.
+# Needs the run zip unzipped into runs/: python -m bpinn.sweep experiments/D2_eq4_bound/spec.yaml
+name: D2
+title: D2 results
+common: []
+
+steps:
+  - type: measure
+    name: d2-p2
+    out: d2_p2.csv
+    long_out: d2_p2_curves.csv
+    n_t: 161
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E12-u-p2, family: failure_study,
+         run_names: ["E12-u-p2 s{k}"], columns: {seed: "{k}", mu: 0}}
+      - {matrix: {k: [0, 1, 2]}, group: E14-erate01, family: failure_study,
+         run_names: ["E14-erate01 s{k}"], columns: {seed: "{k}", mu: 0.1}}
+      - {matrix: {k: [0, 1, 2]}, group: E14-erate1, family: failure_study,
+         run_names: ["E14-erate1 s{k}"], columns: {seed: "{k}", mu: 1}}
+    measures:
+      - {name: energy_budget, n_t: 161, nx: 4801, deltas: [0.2], min_height: 0.05}
+      - {name: evaluator, keys: [rel_l2_u]}
+
+  - type: check
+    name: summary
+
+predictions:
+  - id: D2a
+    statement: "Eq. (4) holds on every trained network at every time (a mathematical identity, so this is a check of the code, not a hypothesis). `leak_bound_ratio_max`, threshold: all $\\leq 1$"
+    data: {csv: d2_p2.csv}
+    expect_rows: 9
+    show: [group, run_name, leak_bound_ratio_max]
+    formats: {leak_bound_ratio_max: .4f}
+    rule: {name: all_le, column: leak_bound_ratio_max, threshold: 1}
+
+tables:
+  - title: "Eq. (4) on the two-peak networks (time means over 161 times on [0, T])"
+    data: {csv: d2_p2.csv}
+    columns: [group, run_name, rel_l2_u, dE_rel, norm_2m_mean, norm_R_mean, leak_bound_mean, abs_leak_mean,
+              leak_bound_ratio_mean, leak_bound_ratio_max]
+    formats: {rel_l2_u: .4f, dE_rel: .4f, norm_2m_mean: .2f, norm_R_mean: .4f, leak_bound_mean: .4f,
+              abs_leak_mean: .4f, leak_bound_ratio_mean: .3f, leak_bound_ratio_max: .3f}
+
+plots:
+  - out: d2_p2_bound_ratio.png
+    data: {csv: d2_p2_curves.csv, merge: {csv: d2_p2.csv, by: run_name, columns: [group]}}
+    x: t
+    y: leak_bound_ratio
+    panels: group
+    group: run_name
+    title: "|leak| / (||2m|| ||R||) over time"

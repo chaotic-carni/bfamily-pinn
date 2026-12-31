@@ -634,6 +634,11 @@ def energy_budget(ctx, n_t=161, nx=4801, deltas=(0.1, 0.2, 0.5), min_height=0.05
     E, M = (u ** 2 + u_x ** 2) @ wq, u @ wq
     cols = {"E_b": E, "M_b": M, "dEdt_meas": np.gradient(E, times), "dEdt_pred": leak @ wq,
             "dMdt_meas": np.gradient(M, times), "dMdt_pred": R @ wq}
+    # Eq. (4) of the paper: |2 int m R dx| <= ||2m||_L2 ||R||_L2 (Cauchy-Schwarz, same quadrature)
+    cols["norm_2m"] = np.sqrt((2.0 * (u - u_xx)) ** 2 @ wq)
+    cols["norm_R"] = np.sqrt(R ** 2 @ wq)
+    cols["leak_bound"] = cols["norm_2m"] * cols["norm_R"]
+    cols["leak_bound_ratio"] = np.abs(cols["dEdt_pred"]) / cols["leak_bound"]
     q, _ = peaks_trajectory(ctx.model, ctx.batch, times, a, b, n_peaks=len(ctx.cfg.q0), n=n,
                             min_height=min_height)
     for d in deltas:
@@ -652,7 +657,12 @@ def energy_budget(ctx, n_t=161, nx=4801, deltas=(0.1, 0.2, 0.5), min_height=0.05
     diff = cols["dEdt_meas"][win] - cols["dEdt_pred"][win]
     out = {"budget_err": float(abs(np.trapezoid(diff, times[win])) / abs(E[i1] - E[i0])),
            "dEdt_corr": float(np.corrcoef(cols["dEdt_meas"][win], cols["dEdt_pred"][win])[0, 1]),
-           "dE_rel": float(abs(E[-1] - E[0]) / E[0]), "dM_rel": float(abs(M[-1] - M[0]) / abs(M[0]))}
+           "dE_rel": float(abs(E[-1] - E[0]) / E[0]), "dM_rel": float(abs(M[-1] - M[0]) / abs(M[0])),
+           "norm_2m_mean": float(np.mean(cols["norm_2m"])), "norm_R_mean": float(np.mean(cols["norm_R"])),
+           "leak_bound_mean": float(np.mean(cols["leak_bound"])),
+           "abs_leak_mean": float(np.mean(np.abs(cols["dEdt_pred"]))),
+           "leak_bound_ratio_mean": float(np.mean(cols["leak_bound_ratio"])),
+           "leak_bound_ratio_max": float(np.max(cols["leak_bound_ratio"]))}
     for d in deltas:
         for kind in ("leak_share", "loss_share", "strip_frac"):
             out[f"{kind}_d{d:g}"] = float(np.nanmean(cols[f"{kind}_d{d:g}"]))

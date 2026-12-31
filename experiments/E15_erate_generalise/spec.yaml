@@ -13,6 +13,9 @@ steps:
   - {type: run, matrix: {k: [0]}, run_name: "E15-erate01-p1h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl_dense_iccrest, loss=ch_nonlocal_erate01]}
   - {type: run, matrix: {k: [1]}, run_name: "E15-erate01-p3 s{k}", overrides: ["seed={k}", case=peakon3_field_nl_dense_iccrest, loss=ch_nonlocal_erate01]}
   - {type: run, matrix: {k: [1]}, run_name: "E15-u-p3 s{k}", overrides: ["seed={k}", case=peakon3_field_nl_dense_iccrest, loss=ch_nonlocal]}
+  # seed 2 (2026-11-24, run on a Kaggle Tesla T4 with the same flags, tracking.mlflow=false)
+  - {type: run, matrix: {k: [2]}, run_name: "E15-erate01-p3 s{k}", overrides: ["seed={k}", case=peakon3_field_nl_dense_iccrest, loss=ch_nonlocal_erate01]}
+  - {type: run, matrix: {k: [2]}, run_name: "E15-u-p3 s{k}", overrides: ["seed={k}", case=peakon3_field_nl_dense_iccrest, loss=ch_nonlocal]}
   - {type: run, matrix: {k: [1]}, run_name: "E15-erate01-p1h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl_dense_iccrest, loss=ch_nonlocal_erate01]}
   - {type: run, matrix: {k: [2]}, run_name: "E15-erate01-p1h s{k}", overrides: ["seed={k}", case=peakon1p2_field_nl_dense_iccrest, loss=ch_nonlocal_erate01]}
 
@@ -23,9 +26,9 @@ steps:
     long_out: p3_curves.csv
     n_t: 401
     select:
-      - {matrix: {k: [0, 1]}, group: E15-erate01-p3, family: failure_study,
+      - {matrix: {k: [0, 1, 2]}, group: E15-erate01-p3, family: failure_study,
          run_names: ["E15-erate01-p3 s{k}"], columns: {arm: erate01, seed: "{k}", case_id: peakon3}}
-      - {matrix: {k: [0, 1]}, group: E15-u-p3, family: failure_study,
+      - {matrix: {k: [0, 1, 2]}, group: E15-u-p3, family: failure_study,
          run_names: ["E15-u-p3 s{k}"], columns: {arm: control, seed: "{k}", case_id: peakon3}}
     measures:
       - {name: evaluator, keys: [rel_l2_u, h1_rel_max]}
@@ -95,8 +98,8 @@ steps:
     out: train.csv
     long_out: train_curves.csv
     select:
-      - {matrix: {k: [0, 1]}, group: E15-erate01-p3, family: failure_study, run_names: ["E15-erate01-p3 s{k}"]}
-      - {matrix: {k: [0, 1]}, group: E15-u-p3, family: failure_study, run_names: ["E15-u-p3 s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E15-erate01-p3, family: failure_study, run_names: ["E15-erate01-p3 s{k}"]}
+      - {matrix: {k: [0, 1, 2]}, group: E15-u-p3, family: failure_study, run_names: ["E15-u-p3 s{k}"]}
       - {matrix: {k: [0, 1, 2]}, group: E15-erate01-p1h, family: failure_study, run_names: ["E15-erate01-p1h s{k}"]}
       - {matrix: {k: [0, 1, 2]}, group: E12b-u-p1h, family: failure_study, run_names: ["E12b-u-p1h s{k}"]}
     measures:
@@ -122,7 +125,7 @@ predictions:
     rule: {name: all_lt, column: ratio, threshold: 0.8}
 
   - id: P22b
-    statement: "The penalty helps three peaks. `rel_l2_u`, `E15-erate01-p3` / `E15-u-p3`, paired by seed, threshold: both $<0.6$"
+    statement: "The penalty helps three peaks. `rel_l2_u`, `E15-erate01-p3` / `E15-u-p3`, paired by seed, threshold: all 3 $<0.6$"
     data:
       csv: p3.csv
       groupby: seed
@@ -130,13 +133,13 @@ predictions:
         erate01: [first, rel_l2_u, 'arm == "erate01"']
         control: [first, rel_l2_u, 'arm == "control"']
       post: {ratio: "erate01 / control"}
-    expect_rows: 2
+    expect_rows: 3
     show: [seed, erate01, control, ratio]
     formats: {erate01: .4f, control: .4f, ratio: .4f}
     rule: {name: all_lt, column: ratio, threshold: 0.6}
 
   - id: P22c
-    statement: "It does so by holding energy. `E_drift`, `E15-erate01-p3` vs `E15-u-p3`, paired by seed, threshold: both $<0.5\\times$ control (`ratio` $<0.5$)"
+    statement: "It does so by holding energy. `E_drift`, `E15-erate01-p3` vs `E15-u-p3`, paired by seed, threshold: all 3 $<0.5\\times$ control (`ratio` $<0.5$)"
     data:
       csv: p3.csv
       groupby: seed
@@ -144,7 +147,7 @@ predictions:
         erate01: [first, E_drift, 'arm == "erate01"']
         control: [first, E_drift, 'arm == "control"']
       post: {ratio: "erate01 / control"}
-    expect_rows: 2
+    expect_rows: 3
     show: [seed, erate01, control, ratio]
     formats: {erate01: .4f, control: .4f, ratio: .4f}
     rule: {name: all_lt, column: ratio, threshold: 0.5}
@@ -154,7 +157,7 @@ predictions:
     data:
       concat: [{csv: p3.csv}, {csv: p1h.csv}]
       query: 'group.str.startswith("E15-")'
-    expect_rows: 7
+    expect_rows: 9
     show: [group, run_name, budget_err, dEdt_corr]
     formats: {budget_err: .3e, dEdt_corr: .4f}
     rule: {name: all_lt, column: budget_err, threshold: 0.1}
