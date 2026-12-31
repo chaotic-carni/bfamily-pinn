@@ -1,6 +1,6 @@
 # E15 status
 
-Updated 2026-12-30 16:33:44.
+Updated 2026-12-30 16:39:02.
 
 | step | type | status | run folder / output | note |
 |---|---|---|---|---|
@@ -13,7 +13,7 @@ Updated 2026-12-30 16:33:44.
 | E15-u-p3 s2 | run | SKIPPED | runs/failure_study/2026-11-24_11-19-21_mlp_peakon3_s2 | already finished |
 | E15-erate01-p1h s1 | run | SKIPPED | runs/failure_study/2026-11-11_20-29-15_mlp_peakon1p2_s1 | already finished |
 | E15-erate01-p1h s2 | run | SKIPPED | runs/failure_study/2026-11-11_21-30-00_mlp_peakon1p2_s2 | already finished |
-| p3 | measure | SKIPPED | experiments/E15_erate_generalise/results/p3.csv | output exists |
+| p3 | measure | DONE | experiments/E15_erate_generalise/results/p3.csv |  |
 | p1h | measure | SKIPPED | experiments/E15_erate_generalise/results/p1h.csv | output exists |
-| train | measure | SKIPPED | experiments/E15_erate_generalise/results/train.csv | output exists |
+| train | measure | DONE | experiments/E15_erate_generalise/results/train.csv |  |
 | summary | check | DONE | experiments/E15_erate_generalise/results/RESULTS.md |  |
