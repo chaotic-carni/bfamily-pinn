@@ -3,9 +3,9 @@
 | id | result |
 |---|---|
 | P22a | FAIL |
-| P22b | PASS |
-| P22c | PASS |
-| P22d | FAIL |
+| P22b | MISSING |
+| P22c | MISSING |
+| P22d | MISSING |
 
 ## Predictions
 
@@ -21,7 +21,7 @@ threshold: `ratio` < 0.8 for every row
 
 **FAIL**
 
-### P22b: The penalty helps three peaks. `rel_l2_u`, `E15-erate01-p3` / `E15-u-p3`, paired by seed, threshold: both $<0.6$
+### P22b: The penalty helps three peaks. `rel_l2_u`, `E15-erate01-p3` / `E15-u-p3`, paired by seed, threshold: all 3 $<0.6$
 
 | seed | erate01 | control | ratio | met |
 |---|---|---|---|---|
@@ -30,9 +30,11 @@ threshold: `ratio` < 0.8 for every row
 
 threshold: `ratio` < 0.6 for every row
 
-**PASS**
+rows: 2, expected 3
 
-### P22c: It does so by holding energy. `E_drift`, `E15-erate01-p3` vs `E15-u-p3`, paired by seed, threshold: both $<0.5\times$ control (`ratio` $<0.5$)
+**MISSING**
+
+### P22c: It does so by holding energy. `E_drift`, `E15-erate01-p3` vs `E15-u-p3`, paired by seed, threshold: all 3 $<0.5\times$ control (`ratio` $<0.5$)
 
 | seed | erate01 | control | ratio | met |
 |---|---|---|---|---|
@@ -41,7 +43,9 @@ threshold: `ratio` < 0.6 for every row
 
 threshold: `ratio` < 0.5 for every row
 
-**PASS**
+rows: 2, expected 3
+
+**MISSING**
 
 ### P22d: The identity still holds. `budget_err`, all E15 runs, threshold: all $<0.1$
 
@@ -57,7 +61,9 @@ threshold: `ratio` < 0.5 for every row
 
 threshold: `budget_err` < 0.1 for every row
 
-**FAIL**
+rows: 7, expected 9
+
+**MISSING**
 
 ## Tables
 
