@@ -661,6 +661,8 @@ def energy_budget(ctx, n_t=161, nx=4801, deltas=(0.1, 0.2, 0.5), min_height=0.05
            "norm_2m_mean": float(np.mean(cols["norm_2m"])), "norm_R_mean": float(np.mean(cols["norm_R"])),
            "leak_bound_mean": float(np.mean(cols["leak_bound"])),
            "abs_leak_mean": float(np.mean(np.abs(cols["dEdt_pred"]))),
+           "drift_allowed": float(np.trapezoid(cols["leak_bound"], times) / E[0]),
+           "drift_leak": float(np.trapezoid(np.abs(cols["dEdt_pred"]), times) / E[0]),
            "leak_bound_ratio_mean": float(np.mean(cols["leak_bound_ratio"])),
            "leak_bound_ratio_max": float(np.max(cols["leak_bound_ratio"]))}
     for d in deltas:

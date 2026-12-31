@@ -1,10 +1,24 @@
-# D2: the Eq. (4) bound on the paper's two-peak networks (no training). Plan: PLAN.md.
-# Needs the run zip unzipped into runs/: python -m bpinn.sweep experiments/D2_eq4_bound/spec.yaml
+# D2: the Eq. (4) bound on the paper's networks, 1, 2 and 3 peaks (no training). Plan: PLAN.md.
+# Needs the run zip (and the E15 seed-2 runs) in runs/: python -m bpinn.sweep experiments/D2_eq4_bound/spec.yaml
 name: D2
 title: D2 results
 common: []
 
 steps:
+  - type: measure
+    name: d2-p1
+    out: d2_p1.csv
+    long_out: d2_p1_curves.csv
+    n_t: 161
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E12b-u-p1h, family: failure_study,
+         run_names: ["E12b-u-p1h s{k}"], columns: {case_id: peakon1p2, seed: "{k}", mu: 0}}
+      - {matrix: {k: [0, 1, 2]}, group: E15-erate01-p1h, family: failure_study,
+         run_names: ["E15-erate01-p1h s{k}"], columns: {case_id: peakon1p2, seed: "{k}", mu: 0.1}}
+    measures:
+      - {name: energy_budget, n_t: 161, nx: 4801, deltas: [0.2], min_height: 0.05}
+      - {name: evaluator, keys: [rel_l2_u]}
+
   - type: measure
     name: d2-p2
     out: d2_p2.csv
@@ -12,11 +26,25 @@ steps:
     n_t: 161
     select:
       - {matrix: {k: [0, 1, 2]}, group: E12-u-p2, family: failure_study,
-         run_names: ["E12-u-p2 s{k}"], columns: {seed: "{k}", mu: 0}}
+         run_names: ["E12-u-p2 s{k}"], columns: {case_id: peakon2, seed: "{k}", mu: 0}}
       - {matrix: {k: [0, 1, 2]}, group: E14-erate01, family: failure_study,
-         run_names: ["E14-erate01 s{k}"], columns: {seed: "{k}", mu: 0.1}}
+         run_names: ["E14-erate01 s{k}"], columns: {case_id: peakon2, seed: "{k}", mu: 0.1}}
       - {matrix: {k: [0, 1, 2]}, group: E14-erate1, family: failure_study,
-         run_names: ["E14-erate1 s{k}"], columns: {seed: "{k}", mu: 1}}
+         run_names: ["E14-erate1 s{k}"], columns: {case_id: peakon2, seed: "{k}", mu: 1}}
+    measures:
+      - {name: energy_budget, n_t: 161, nx: 4801, deltas: [0.2], min_height: 0.05}
+      - {name: evaluator, keys: [rel_l2_u]}
+
+  - type: measure
+    name: d2-p3
+    out: d2_p3.csv
+    long_out: d2_p3_curves.csv
+    n_t: 161
+    select:
+      - {matrix: {k: [0, 1, 2]}, group: E15-u-p3, family: failure_study,
+         run_names: ["E15-u-p3 s{k}"], columns: {case_id: peakon3, seed: "{k}", mu: 0}}
+      - {matrix: {k: [0, 1, 2]}, group: E15-erate01-p3, family: failure_study,
+         run_names: ["E15-erate01-p3 s{k}"], columns: {case_id: peakon3, seed: "{k}", mu: 0.1}}
     measures:
       - {name: energy_budget, n_t: 161, nx: 4801, deltas: [0.2], min_height: 0.05}
       - {name: evaluator, keys: [rel_l2_u]}
@@ -27,25 +55,46 @@ steps:
 predictions:
   - id: D2a
     statement: "Eq. (4) holds on every trained network at every time (a mathematical identity, so this is a check of the code, not a hypothesis). `leak_bound_ratio_max`, threshold: all $\\leq 1$"
-    data: {csv: d2_p2.csv}
-    expect_rows: 9
+    data:
+      concat: [{csv: d2_p1.csv}, {csv: d2_p2.csv}, {csv: d2_p3.csv}]
+    expect_rows: 21
     show: [group, run_name, leak_bound_ratio_max]
     formats: {leak_bound_ratio_max: .4f}
     rule: {name: all_le, column: leak_bound_ratio_max, threshold: 1}
 
 tables:
-  - title: "Eq. (4) on the two-peak networks (time means over 161 times on [0, T])"
-    data: {csv: d2_p2.csv}
-    columns: [group, run_name, rel_l2_u, dE_rel, norm_2m_mean, norm_R_mean, leak_bound_mean, abs_leak_mean,
+  - title: "Eq. (4) as energy drift over [0, T]: drift_allowed = (integral of ||2m|| ||R|| dt) / E(0), the most the bound permits; drift_leak = (integral of |2 int m R| dt) / E(0); dE_rel = |E(T) - E(0)| / E(0)"
+    data:
+      concat: [{csv: d2_p1.csv}, {csv: d2_p2.csv}, {csv: d2_p3.csv}]
+    columns: [case_id, group, run_name, rel_l2_u, drift_allowed, drift_leak, dE_rel]
+    formats: {rel_l2_u: .4f, drift_allowed: .3f, drift_leak: .4f, dE_rel: .4f}
+  - title: "the two factors of Eq. (4) and the share of the bound used (time means over 161 times on [0, T])"
+    data:
+      concat: [{csv: d2_p1.csv}, {csv: d2_p2.csv}, {csv: d2_p3.csv}]
+    columns: [case_id, group, run_name, norm_2m_mean, norm_R_mean, leak_bound_mean, abs_leak_mean,
               leak_bound_ratio_mean, leak_bound_ratio_max]
-    formats: {rel_l2_u: .4f, dE_rel: .4f, norm_2m_mean: .2f, norm_R_mean: .4f, leak_bound_mean: .4f,
-              abs_leak_mean: .4f, leak_bound_ratio_mean: .3f, leak_bound_ratio_max: .3f}
+    formats: {norm_2m_mean: .2f, norm_R_mean: .4f, leak_bound_mean: .4f, abs_leak_mean: .4f,
+              leak_bound_ratio_mean: .3f, leak_bound_ratio_max: .3f}
 
 plots:
+  - out: d2_p1_bound_ratio.png
+    data: {csv: d2_p1_curves.csv, merge: {csv: d2_p1.csv, by: run_name, columns: [group]}}
+    x: t
+    y: leak_bound_ratio
+    panels: group
+    group: run_name
+    title: "one peak: |leak| / (||2m|| ||R||) over time"
   - out: d2_p2_bound_ratio.png
     data: {csv: d2_p2_curves.csv, merge: {csv: d2_p2.csv, by: run_name, columns: [group]}}
     x: t
     y: leak_bound_ratio
     panels: group
     group: run_name
-    title: "|leak| / (||2m|| ||R||) over time"
+    title: "two peaks: |leak| / (||2m|| ||R||) over time"
+  - out: d2_p3_bound_ratio.png
+    data: {csv: d2_p3_curves.csv, merge: {csv: d2_p3.csv, by: run_name, columns: [group]}}
+    x: t
+    y: leak_bound_ratio
+    panels: group
+    group: run_name
+    title: "three peaks: |leak| / (||2m|| ||R||) over time"
